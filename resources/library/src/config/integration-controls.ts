@@ -1,12 +1,18 @@
 /// <reference path="../../globals.d.ts" />
 /// <reference path="../../manage-facade.d.ts" />
 
-import { applyValues, requireKeys, valueOrDefault } from '../core/util';
+import { applyValues, extractChildren, requireKeys, valueOrDefault } from '../core/util';
 
 export function addIntegrationControls(owner: psdi.mbo.MboRemote, relationship: string, controls: MaximoIntegrationControl[]): void {
     const controlSet = owner.getMboSet(relationship);
     controls.forEach(function (control: MaximoIntegrationControl): void {
         applyValues(controlSet.add(), [['IFACECONTROL', control.control]]);
+    });
+}
+
+export function extractIntegrationControls(owner: psdi.mbo.MboRemote, relationship: string): Array<{ control: string }> {
+    return extractChildren(owner, relationship, null, 'IFACECONTROL', function (control: psdi.mbo.MboRemote) {
+        return { control: control.getString('IFACECONTROL') };
     });
 }
 

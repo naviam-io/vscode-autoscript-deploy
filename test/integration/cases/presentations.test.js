@@ -65,6 +65,8 @@ export default {
         await client.deployConfig(fixture.removeSystemDialog);
         await client.deployConfig(fixture.removeProperty);
         assertEquals(await labels(client, APP), '', 'No labels left over from an earlier run');
+        const allScreens = await client.listScreens();
+        assertEquals(allScreens.some((entry) => entry.label === APP && entry.description.length > 0), true, 'listScreens includes ACTION with description');
 
         try {
             client.log('  step: add');

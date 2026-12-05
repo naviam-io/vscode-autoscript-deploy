@@ -1,0 +1,28 @@
+{
+    "variables": [
+        {
+            "varName": "NVTEST_VAR_SYS",
+            "varType": "SYSTEM",
+            "defaultValue": "system default",
+            "description": "Test system variable",
+            "values": [{ "varValue": "system value" }]
+        },
+        {
+            "varName": "NVTEST_VAR_ORG",
+            "varType": "ORG",
+            "description": "Test organization variable",
+            "values": [{ "orgId": "{ORG}", "varValue": "organization value" }]
+        },
+        {
+            "varName": "NVTEST_VAR_SITE",
+            "varType": "SITE",
+            "description": "Test site variable",
+            "values": [{ "siteId": "{SITE}", "varType": null, "varValue": "site value" }]
+        },
+        {
+            "varName": "NVTEST_VAR_DEF",
+            "varType": "ORG",
+            "description": "Test variable without values"
+        }
+    ]
+}

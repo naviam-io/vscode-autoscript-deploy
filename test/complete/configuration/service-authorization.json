@@ -1,0 +1,11 @@
+{
+    "serviceAuthorizations": [
+        {
+            "serviceName": "ASSET",
+            "methodName": "createServiceRequest",
+            "_retain": ["app", "optionName"],
+            "app": "TESTCOMPLETEAPP",
+            "optionName": "TESTCOMPLETE"
+        }
+    ]
+}

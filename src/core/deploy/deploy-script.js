@@ -54,10 +54,19 @@ export async function deployScript(client, ui, filePath, script, options) {
 
     let scriptDeploy;
     if (useSidecars) {
-        if (fs.existsSync(deployFileName)) {
-            scriptDeploy = fs.readFileSync(deployFileName);
-        } else if (fs.existsSync(deployDotFileName)) {
-            scriptDeploy = fs.readFileSync(deployDotFileName);
+        const foundSidecar = [deployFileName, deployDotFileName].find((candidate) => candidate && fs.existsSync(candidate));
+        if (foundSidecar) {
+            if (!client.config?.compatibilityMode) {
+                const sidecarBase = path.basename(foundSidecar);
+                const message =
+                    `Companion deploy script "${sidecarBase}" is deprecated and was not deployed because compatibilityMode is off. ` +
+                    'Use a deployment manifest ("kind": "deployScript") or declarative JSON configuration instead, ' +
+                    'or enable naviam.maximo.compatibilityMode (--compatibilityMode in the CLI).';
+                Logger.error(message, null, LOG_SOURCE);
+                ui.error(message);
+                return false;
+            }
+            scriptDeploy = fs.readFileSync(foundSidecar);
         }
     }
 
@@ -71,6 +80,16 @@ export async function deployScript(client, ui, filePath, script, options) {
 async function _runPreDeploy(client, ui, preDeployJSONFileName) {
     if (!preDeployJSONFileName || !fs.existsSync(preDeployJSONFileName)) {
         return true;
+    }
+
+    if (!client.config?.compatibilityMode) {
+        const message =
+            `Companion predeploy file "${path.basename(preDeployJSONFileName)}" is deprecated and the script was not deployed because compatibilityMode is off. ` +
+            'Use a deployment manifest or declarative JSON configuration instead, ' +
+            'or enable naviam.maximo.compatibilityMode (--compatibilityMode in the CLI).';
+        Logger.error(message, null, LOG_SOURCE);
+        ui.error(message);
+        return false;
     }
 
     const preConfigDeploy = fs.readFileSync(preDeployJSONFileName, 'utf8');

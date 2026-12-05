@@ -3,7 +3,8 @@ const fs = require('fs');
 const path = require('path');
 const webpack = require('webpack');
 const TerserPlugin = require('terser-webpack-plugin');
-const NodePolyfillPlugin = require('node-polyfill-webpack-plugin');
+
+const pkgVersion = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../package.json'), 'utf8')).version;
 
 // Custom plugin to replace 'self' with 'this' for Nashorn compatibility
 class ReplaceGlobalSelfPlugin {
@@ -60,8 +61,7 @@ module.exports = (env, argv) => {
             filename: 'naviam.autoscript.library.js',
             library: {
                 name: 'NaviamAutoscriptLibrary',
-                type: 'assign',
-                export: 'default'
+                type: 'assign'
             },
             globalObject: 'this',
             // Force Webpack to not use arrow functions or async functions in its glue code
@@ -121,36 +121,24 @@ module.exports = (env, argv) => {
             ]
         },
         resolve: {
-            extensions: ['.ts', '.js'],
-            fallback: {
-                path: require.resolve('path-browserify'),
-                stream: require.resolve('stream-browserify'),
-                crypto: require.resolve('crypto-browserify'),
-                buffer: require.resolve('buffer/'),
-                fs: false,
-                net: false,
-                tls: false
-            }
+            extensions: ['.ts', '.js']
         },
         plugins: [
-            new NodePolyfillPlugin(),
             new ReplaceGlobalSelfPlugin(),
-            new webpack.ProvidePlugin({
-                // Old: process: 'process/browser',
-                // New: Explicitly add the .js extension
-                process: 'process/browser.js'
-            }),
-            new webpack.ProvidePlugin({
-                process: 'process/browser',
-                Buffer: ['buffer', 'Buffer']
+            new webpack.BannerPlugin({
+                banner:
+                    "var scriptConfig = { autoscript: 'NAVIAM.AUTOSCRIPT.LIBRARY', description: 'Naviam Developer Tools Library', version: '" +
+                    pkgVersion +
+                    "', active: true, logLevel: 'ERROR' };\nvar global = this;\nvar window = this;\n",
+                raw: true,
+                entryOnly: true
             }),
             new webpack.BannerPlugin({
-                banner: `
-var global = this;
-var window = this; 
-      `,
+                banner:
+                    "\nif (typeof httpMethod !== 'undefined') {\n    var naviamResponse = NaviamAutoscriptLibrary.handleHttpRequest();\n    if (typeof naviamResponse !== 'undefined') { responseBody = naviamResponse; }\n}\n",
+                footer: true,
                 raw: true,
-                entryOnly: false
+                entryOnly: true
             })
         ]
     };
@@ -210,24 +198,30 @@ const terserMinimizer = new TerserPlugin({
                 'errorgroup',
                 'errorkey',
                 'evalresult',
+                'httpMethod',
                 'interactive',
                 'launchPoint',
                 'listErrorGroup',
                 'listErrorKey',
                 'listOrder',
                 'listWhere',
+                'load',
                 'mbo',
                 'mboname',
                 'mboset',
                 'mbovalue',
+                'NaviamAutoscriptLibrary',
                 'onadd',
                 'ondelete',
                 'onupdate',
                 'params',
+                'parse',
                 'relationObject',
                 'relationWhere',
+                'request',
                 'requestBody',
                 'responseBody',
+                'responseHeaders',
                 'scriptConfig',
                 'scriptHome',
                 'scriptName',

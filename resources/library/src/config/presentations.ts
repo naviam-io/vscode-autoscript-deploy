@@ -1,7 +1,7 @@
 /// <reference path="../../globals.d.ts" />
 /// <reference path="../../manage-facade.d.ts" />
 
-import { requireKeys, updateInfo, updateProgress } from '../core/util';
+import { listRecords, requireKeys, SummaryItem, updateInfo, updateProgress } from '../core/util';
 import { createJdomTree, parseJdomDocument, serializeJdomDocument } from '../core/jdom-adapter';
 import {
     findMissingSigoptions,
@@ -434,6 +434,11 @@ export function removePresentationElement<E>(doc: PresentationDocument<E>, app: 
     detachPresentationElement(doc, element);
 }
 
+/** Every screen, including those of no application such as LIBRARY. */
+export function list(): SummaryItem[] {
+    return listRecords('MAXPRESENTATION', ['APP', '(select DESCRIPTION from MAXAPPS where MAXAPPS.APP = MAXPRESENTATION.APP)'], 'APP');
+}
+
 /** The records grouped by app, in payload order, so several entries for one app apply to one document. */
 export function groupPresentationsByApp(records: MaximoPresentation[]): MaximoPresentation[][] {
     const groups: MaximoPresentation[][] = [];
@@ -452,7 +457,7 @@ export function groupPresentationsByApp(records: MaximoPresentation[]): MaximoPr
  * Applies every change in memory and checks every reference before anything in the payload is
  * written, then leaves the result on the last record of each app for process to write.
  */
-export function preparePresentations(records: MaximoPresentation[]): void {
+export function prepare(records: MaximoPresentation[]): void {
     groupPresentationsByApp(records).forEach(function (group: MaximoPresentation[]): void {
         const app = group[0].app;
         updateProgress('Preparing presentation changes for ' + app);
@@ -497,7 +502,7 @@ export function verifyPresentationSigoptions(app: string, result: PresentationCh
     });
 }
 
-export function processPresentation(record: MaximoPresentation): void {
+export function process(record: MaximoPresentation): void {
     if (record._prepared !== null) {
         updateProgress('Updating presentation ' + record.app);
         writePresentation(record._prepared);

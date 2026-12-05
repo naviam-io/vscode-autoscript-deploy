@@ -3,7 +3,7 @@
     "displayName": "Maximo Developer Tools",
     "description": "An extension for developing and deploying Maximo automation scripts, forms, reports and screens from Visual Studio Code.",
     "publisher": "Sharptree",
-    "version": "1.31.1",
+    "version": "26.12.0",
     "galleryBanner": {
         "color": "#18242C",
         "theme": "dark"
@@ -162,6 +162,11 @@
                     "description": "The Maximo script configuration timeout in minutes.",
                     "minimum": 0,
                     "maximum": 60
+                },
+                "naviam.maximo.compatibilityMode": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Allow deprecated script deployment features: inline scriptConfig messages, maxvars and properties, varname, onDeploy, onDeployScript, companion deploy sidecar scripts and predeploy files, manifest entries without a kind, and script deployment history."
                 },
                 "naviam.maximo.logging.outputFile": {
                     "type": "string",
@@ -374,7 +379,7 @@
     },
     "devDependencies": {
         "@eslint/js": "^10.0.1",
-        "@types/node": "^20.19.43",
+        "@types/node": "^22",
         "@types/vscode": "^1.75.0",
         "@vscode/vsce": "^4.0.0",
         "acorn": "8.16.0",
@@ -388,7 +393,7 @@
     },
     "dependencies": {
         "archiver": "^8.0.0",
-        "axios": "^1.10.0",
+        "axios": "^1.22.0",
         "axios-oauth-client": "^1.5.0",
         "axios-token-interceptor": "^0.2.0",
         "is-valid-hostname": "^1.0.2",
@@ -396,10 +401,13 @@
         "readline": "^1.3.0",
         "semver": "^7.8.5",
         "text-encoding": "^0.7.0",
-        "tough-cookie": "^4.1.2",
+        "tough-cookie": "^4.1.4",
         "webpack-node-externals": "^3.0.0",
         "xml-formatter": "^2.6.1",
         "xml2js": "^0.6.0",
-        "yauzl": "^3.2.0"
+        "yauzl": "^3.4.0"
+    },
+    "overrides": {
+        "minimatch": "^11.0.10"
     }
 }

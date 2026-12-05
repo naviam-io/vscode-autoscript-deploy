@@ -21,4 +21,8 @@ describe('CLI package', () => {
     it('installs the maximo-dev-tools command', () => {
         assert.deepStrictEqual(cli.bin, { 'maximo-dev-tools': 'dist/index.js' });
     });
+
+    it('requires Node.js 22, the runtime its bundle targets', () => {
+        assert.strictEqual(cli.engines.node, '>=22.0.0');
+    });
 });

@@ -49,6 +49,31 @@
             "items": { "$ref": "#/definitions/query" },
             "description": "An array of Maximo queries."
         },
+        "variables": {
+            "type": "array",
+            "items": { "$ref": "#/definitions/variable" },
+            "description": "An array of Maximo variables (MAXVARTYPE), each with its values (MAXVARS)."
+        },
+        "applications": {
+            "type": "array",
+            "items": { "$ref": "#/definitions/application" },
+            "description": "An array of Maximo applications (MAXAPPS) with their signature options and document folders."
+        },
+        "conditions": {
+            "type": "array",
+            "items": { "$ref": "#/definitions/condition" },
+            "description": "An array of Maximo conditions (CONDITION)."
+        },
+        "securityGroups": {
+            "type": "array",
+            "items": { "$ref": "#/definitions/securityGroup" },
+            "description": "An array of Maximo security groups (MAXGROUP), each with its application authorizations and data restrictions."
+        },
+        "serviceAuthorizations": {
+            "type": "array",
+            "items": { "$ref": "#/definitions/serviceAuthorization" },
+            "description": "An array of Maximo service authorizations (MAXSERVSECURITY), each granting the users of an application signature option the right to call a service method."
+        },
         "endPoints": {
             "type": "array",
             "items": { "$ref": "#/definitions/endPoint" },
@@ -93,7 +118,7 @@
         "noAdminMode": {
             "type": "boolean",
             "default": false,
-            "description": "Do not turn on Admin Mode when the database configuration requires it; an administrator applies the configuration later."
+            "description": "Do not turn on Admin Mode when the database configuration requires it; an administrator applies the configuration later. When Admin Mode is already on, the configuration is applied and Admin Mode is left on."
         }
     },
     "definitions": {
@@ -460,6 +485,51 @@
                             "primaryColumn": {
                                 "description": "If a value exists in this field, it indicates that the column is used by business object components when constructing a dynamic where clause to update or delete a row in the database. Values in the Primary column must be sequential, unique, and greater than zero (MAXATTRIBUTECFG.PRIMARYKEYCOLSEQ)",
                                 "type": "integer"
+                            },
+                            "lookupMaps": {
+                                "description": "The lookup maps of the attribute, identified by targetAttribute and sourceObject. Only the lookup maps listed are added, updated or deleted.",
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "_delete": {
+                                            "description": "Flag to indicate that the lookup map should be deleted if it exists from the target system.",
+                                            "type": "boolean",
+                                            "default": false
+                                        },
+                                        "_retain": {
+                                            "description": "Names of lookup map attributes whose existing values in the target system must be preserved when the lookup map already exists. Ignored when the lookup map is created, so the values in this file are installed as the product defaults.",
+                                            "type": "array",
+                                            "uniqueItems": true,
+                                            "items": {
+                                                "type": "string",
+                                                "enum": ["sourceKey", "sequence", "allowNull"]
+                                            }
+                                        },
+                                        "targetAttribute": {
+                                            "description": "The attribute of the object that is populated from the source object (MAXLOOKUPMAP.TARGETATTR)",
+                                            "type": "string"
+                                        },
+                                        "sourceObject": {
+                                            "description": "The object the lookup reads from (MAXLOOKUPMAP.SOURCE)",
+                                            "type": "string"
+                                        },
+                                        "sourceKey": {
+                                            "description": "The attribute of the source object mapped to the target attribute (MAXLOOKUPMAP.SOURCEKEY)",
+                                            "type": "string"
+                                        },
+                                        "sequence": {
+                                            "description": "The sequence of the mapping (MAXLOOKUPMAP.SEQNUM)",
+                                            "type": "integer"
+                                        },
+                                        "allowNull": {
+                                            "description": "When checked, the target attribute may be null (MAXLOOKUPMAP.ALLOWNULL)",
+                                            "type": "boolean",
+                                            "default": true
+                                        }
+                                    },
+                                    "required": ["targetAttribute", "sourceObject"]
+                                }
                             }
                         },
                         "required": ["attribute", "description", "title"]
@@ -943,7 +1013,7 @@
             "type": "object",
             "properties": {
                 "_retain": {
-                    "description": "Names of integration object properties whose existing values in the target system must be preserved when the integration object already exists. Naming a collection, such as maxIntObjDetail, sigOption, osOSLCAction, oslcQuery or queryTemplate, also keeps the rows the customer added to it. Ignored when the integration object is created, so the values in this file are installed as the product defaults.",
+                    "description": "Names of integration object properties whose existing values in the target system must be preserved when the integration object already exists. Naming a collection, such as maxIntObjDetail, signatureOptions, osOSLCAction, oslcQuery or queryTemplate, also keeps the rows the customer added to it. Ignored when the integration object is created, so the values in this file are installed as the product defaults.",
                     "type": "array",
                     "uniqueItems": true,
                     "items": {
@@ -965,7 +1035,7 @@
                             "restrictWhere",
                             "searchAttrs",
                             "selfReferencing",
-                            "sigOption",
+                            "signatureOptions",
                             "useOSSecurity",
                             "useWith"
                         ]
@@ -1211,61 +1281,16 @@
                         "required": ["objectName"]
                     }
                 },
+                "signatureOptions": {
+                    "type": "array",
+                    "description": "The signature security options of the integration object.",
+                    "items": { "allOf": [{ "$ref": "#/definitions/signatureOption" }, { "not": { "required": ["conditionalProperties"] } }] }
+                },
                 "sigOption": {
                     "type": "array",
-                    "description": "The signature security options associated with the integration object.",
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "_retain": {
-                                "description": "Names of signature option properties whose existing values in the target system must be preserved when a signature option with this optionName already exists. Ignored when the signature option is added.",
-                                "type": "array",
-                                "uniqueItems": true,
-                                "items": {
-                                    "type": "string",
-                                    "enum": [
-                                        "alsoGrants",
-                                        "alsoRevokes",
-                                        "description",
-                                        "esigEnabled",
-                                        "prerequisite",
-                                        "visible"
-                                    ]
-                                }
-                            },
-                            "optionName": {
-                                "description": "Signature Option Option Name",
-                                "type": "string"
-                            },
-                            "description": {
-                                "description": "Signature Option Description",
-                                "type": "string"
-                            },
-                            "esigEnabled": {
-                                "description": "Indicates Electronic signature (ESIG) is enabled for this function.",
-                                "type": "string",
-                                "default": false
-                            },
-                            "alsoGrants": {
-                                "description": "List of other sigoptions that will be automatically granted when this sigoption is selected",
-                                "type": "string"
-                            },
-                            "alsoRevokes": {
-                                "description": "List of other sigoptions that will be automatically revoked when this sigoption is deselected",
-                                "type": "string"
-                            },
-                            "prerequisite": {
-                                "description": "List of other sigoptions that must be selected before this sigoption can be selected",
-                                "type": "string"
-                            },
-                            "visible": {
-                                "description": "Indicates whether this sigoption can be granted via the Security Groups application. It will be visible and grantable if the value is 1 and not visible if the value is 0. If it is not visible, it should be granted and revoked along with another application by listing it in the ALSOGRANTS and ALSOREVOKES columns.",
-                                "type": "boolean",
-                                "default": true
-                            }
-                        },
-                        "required": ["optionName"]
-                    }
+                    "description": "Deprecated, use signatureOptions instead.",
+                    "deprecated": true,
+                    "items": { "allOf": [{ "$ref": "#/definitions/signatureOption" }, { "not": { "required": ["conditionalProperties"] } }] }
                 },
                 "osOSLCAction": {
                     "type": "array",
@@ -1720,7 +1745,7 @@
                     }
                 },
                 "synonymDomain": {
-                    "description": "The synonymDomain values for the Maximo object",
+                    "description": "The synonymDomain values for the Maximo object. Existing values that are not declared are deleted, except default values (defaults true), which are always retained.",
                     "type": "array",
                     "items": {
                         "type": "object",
@@ -1996,6 +2021,675 @@
                             }
                         },
                         "not": { "required": ["value", "password"] }
+                    }
+                }
+            }
+        },
+        "application": {
+            "title": "Maximo Application",
+            "description": "A Maximo application (MAXAPPS). Its screen is deployed separately as a presentation, after the application.",
+            "type": "object",
+            "properties": {
+                "_retain": {
+                    "description": "Names of application properties whose existing values in the target system must be preserved when the application already exists. Naming signatureOptions or documentFolders also keeps the rows the customer added to it. Ignored when the application is created.",
+                    "type": "array",
+                    "uniqueItems": true,
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "appType",
+                            "custAppType",
+                            "description",
+                            "documentFolders",
+                            "isMobile",
+                            "lockEnabled",
+                            "mainTbName",
+                            "orderBy",
+                            "originalApp",
+                            "restrictions",
+                            "signatureOptions",
+                            "skipNavigation"
+                        ]
+                    }
+                },
+                "_delete": {
+                    "description": "Flag to indicate that the application should be deleted from the target system with everything that belongs to it: signature options and their security group grants, document folders, menus, the screen definition with its labels and, on Maximo Application Suite, the licensing records.",
+                    "type": "boolean",
+                    "default": false
+                },
+                "app": {
+                    "description": "The application name. This value must be unique.",
+                    "type": "string"
+                },
+                "description": {
+                    "description": "Describes the application.",
+                    "type": "string"
+                },
+                "appType": {
+                    "description": "The application type. Object structure applications (OS) are declared under integrationObjects instead.",
+                    "type": "string",
+                    "default": "RUN"
+                },
+                "custAppType": {
+                    "description": "The custom application type, a CUSTAPPTYPE synonym domain value. Write an internal value as !VALUE!.",
+                    "type": "string"
+                },
+                "mainTbName": {
+                    "description": "The main object of the application.",
+                    "type": "string"
+                },
+                "orderBy": {
+                    "description": "The default order by clause of the application.",
+                    "type": "string"
+                },
+                "originalApp": {
+                    "description": "The application this application was cloned from.",
+                    "type": "string"
+                },
+                "restrictions": {
+                    "description": "The application restriction where clause.",
+                    "type": "string"
+                },
+                "isMobile": {
+                    "description": "Indicates the application is a mobile application.",
+                    "type": "boolean"
+                },
+                "lockEnabled": {
+                    "description": "Indicates edit mode is enabled for the application.",
+                    "type": "boolean",
+                    "default": false
+                },
+                "skipNavigation": {
+                    "description": "Indicates the application is hidden from navigation. Available from MAS 9.1, and left unchanged when omitted.",
+                    "type": "boolean"
+                },
+                "signatureOptions": {
+                    "type": "array",
+                    "description": "The complete set of signature security options of the application. Options not listed are deleted, except READ, unless signatureOptions is retained.",
+                    "items": { "$ref": "#/definitions/signatureOption" }
+                },
+                "documentFolders": {
+                    "type": "array",
+                    "description": "The complete set of document folders (APPDOCTYPE) of the application. Folders not listed are removed, unless documentFolders is retained.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "docType": {
+                                "description": "The document folder (DOCTYPES.DOCTYPE), for example Attachments.",
+                                "type": "string"
+                            }
+                        },
+                        "required": ["docType"]
+                    }
+                }
+            },
+            "required": ["app"]
+        },
+        "signatureOption": {
+            "title": "Maximo Signature Option",
+            "description": "A signature security option (SIGOPTION), its flag (SIGOPTFLAG) and, for an application, its conditional properties (CTRLGROUP).",
+            "type": "object",
+            "properties": {
+                "_retain": {
+                    "description": "Names of signature option properties whose existing values in the target system must be preserved when a signature option with this optionName already exists. Ignored when the signature option is added.",
+                    "type": "array",
+                    "uniqueItems": true,
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "alsoGrants",
+                            "alsoRevokes",
+                            "conditionalProperties",
+                            "description",
+                            "esigEnabled",
+                            "flagName",
+                            "flagValue",
+                            "prerequisite",
+                            "visible"
+                        ]
+                    }
+                },
+                "optionName": {
+                    "description": "Signature Option Option Name",
+                    "type": "string"
+                },
+                "description": {
+                    "description": "Signature Option Description",
+                    "type": "string"
+                },
+                "esigEnabled": {
+                    "description": "Indicates Electronic signature (ESIG) is enabled for this function.",
+                    "type": "boolean",
+                    "default": false
+                },
+                "alsoGrants": {
+                    "description": "List of other sigoptions that will be automatically granted when this sigoption is selected",
+                    "type": "string"
+                },
+                "alsoRevokes": {
+                    "description": "List of other sigoptions that will be automatically revoked when this sigoption is deselected",
+                    "type": "string"
+                },
+                "prerequisite": {
+                    "description": "List of other sigoptions that must be selected before this sigoption can be selected",
+                    "type": "string"
+                },
+                "flagName": {
+                    "description": "The flag of the signature option (SIGOPTFLAG), one of the SIGOPTION_FLAGS values such as WFACTION or LAUNCHENTRY. Omit it for an option without a flag.",
+                    "type": "string"
+                },
+                "flagValue": {
+                    "description": "The value of the signature option flag.",
+                    "type": "string"
+                },
+                "visible": {
+                    "description": "Indicates whether this sigoption can be granted via the Security Groups application. It will be visible and grantable if the value is 1 and not visible if the value is 0. If it is not visible, it should be granted and revoked along with another application by listing it in the ALSOGRANTS and ALSOREVOKES columns.",
+                    "type": "boolean",
+                    "default": true
+                },
+                "conditionalProperties": {
+                    "type": "array",
+                    "description": "The complete set of conditional properties (CTRLGROUP) of the signature option: for each security group granted the option, the conditions that change the properties of the application's controls. Groups not listed are deleted, unless conditionalProperties is retained.",
+                    "items": {
+                        "$ref": "#/definitions/conditionalPropertyGroup"
+                    }
+                }
+            },
+            "required": [
+                "optionName"
+            ]
+        },
+        "conditionalPropertyGroup": {
+            "title": "Conditional Property Group",
+            "description": "The conditional properties of a signature option for a security group (CTRLGROUP).",
+            "type": "object",
+            "properties": {
+                "_retain": {
+                    "description": "Names of group properties whose existing values in the target system must be preserved when the group already exists. Naming conditions also keeps the conditions the customer added. Ignored when the group is added.",
+                    "type": "array",
+                    "uniqueItems": true,
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "conditions",
+                            "groupSeq"
+                        ]
+                    }
+                },
+                "groupName": {
+                    "description": "The security group (MAXGROUP.GROUPNAME) the properties apply to.",
+                    "type": "string"
+                },
+                "groupSeq": {
+                    "description": "The order in which the group is evaluated. Maximo assigns one when omitted.",
+                    "type": "integer"
+                },
+                "conditions": {
+                    "type": "array",
+                    "description": "The complete set of conditions of the group (CTRLCONDITION). Conditions not listed are deleted, unless conditions is retained.",
+                    "items": {
+                        "$ref": "#/definitions/conditionalPropertyCondition"
+                    }
+                }
+            },
+            "required": [
+                "groupName"
+            ]
+        },
+        "conditionalPropertyCondition": {
+            "title": "Conditional Property Condition",
+            "description": "A condition of a conditional property group (CTRLCONDITION) and the properties it sets.",
+            "type": "object",
+            "properties": {
+                "_retain": {
+                    "description": "Names of condition properties whose existing values in the target system must be preserved when the condition already exists. Naming properties also keeps the properties the customer added. Ignored when the condition is added.",
+                    "type": "array",
+                    "uniqueItems": true,
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "conditionSeq",
+                            "properties",
+                            "reevaluate"
+                        ]
+                    }
+                },
+                "conditionNum": {
+                    "description": "The condition (CONDITION.CONDITIONNUM), which must exist.",
+                    "type": "string"
+                },
+                "conditionSeq": {
+                    "description": "The order in which the condition is evaluated. Maximo assigns one when omitted.",
+                    "type": "integer"
+                },
+                "reevaluate": {
+                    "description": "Indicates the condition is evaluated again whenever the record changes.",
+                    "type": "boolean",
+                    "default": true
+                },
+                "properties": {
+                    "type": "array",
+                    "description": "The complete set of properties the condition sets (CTRLCONDPROP). Properties not listed are deleted, unless properties is retained.",
+                    "items": {
+                        "$ref": "#/definitions/conditionalPropertyValue"
+                    }
+                }
+            },
+            "required": [
+                "conditionNum"
+            ]
+        },
+        "conditionalPropertyValue": {
+            "title": "Conditional Property Value",
+            "description": "A control property set when the condition evaluates to the condition result (CTRLCONDPROP).",
+            "type": "object",
+            "properties": {
+                "_retain": {
+                    "description": "Names of properties whose existing values in the target system must be preserved when the property already exists. Ignored when the property is added.",
+                    "type": "array",
+                    "uniqueItems": true,
+                    "items": {
+                        "type": "string",
+                        "enum": [
+                            "propertyValue"
+                        ]
+                    }
+                },
+                "conditionResult": {
+                    "description": "The condition result the property applies to.",
+                    "type": "boolean",
+                    "default": true
+                },
+                "property": {
+                    "description": "The control property, for example inputmode.",
+                    "type": "string"
+                },
+                "propertyValue": {
+                    "description": "The value of the control property, for example readonly.",
+                    "type": "string"
+                }
+            },
+            "required": [
+                "property",
+                "propertyValue"
+            ]
+        },
+        "serviceAuthorization": {
+            "title": "Service Authorization",
+            "description": "A Maximo service authorization (MAXSERVSECURITY): only users granted the signature option may call the service method. Place it after the application that defines the signature option.",
+            "type": "object",
+            "required": ["serviceName", "methodName"],
+            "if": { "properties": { "_delete": { "const": true } }, "required": ["_delete"] },
+            "else": { "required": ["app", "optionName"] },
+            "properties": {
+                "_delete": {
+                    "description": "Flag to indicate that the service authorization should be deleted if it exists from the target system. The method can then be called by any user.",
+                    "type": "boolean",
+                    "default": false
+                },
+                "_retain": {
+                    "description": "Names of service authorization attributes whose existing values in the target system must be preserved when the authorization already exists. The signature option belongs to the application, so retain both together. Ignored when the authorization is created.",
+                    "type": "array",
+                    "uniqueItems": true,
+                    "items": {
+                        "type": "string",
+                        "enum": ["app", "optionName"]
+                    }
+                },
+                "serviceName": {
+                    "description": "The name of the service (MAXSERVSECURITY.SERVICENAME), upper case",
+                    "type": "string"
+                },
+                "methodName": {
+                    "description": "The name of the service method (MAXSERVSECURITY.METHODNAME), case sensitive",
+                    "type": "string"
+                },
+                "app": {
+                    "description": "The application of the signature option (MAXSERVSECURITY.APP)",
+                    "type": "string"
+                },
+                "optionName": {
+                    "description": "The signature option of the application that a user must be granted (MAXSERVSECURITY.OPTIONNAME)",
+                    "type": "string"
+                }
+            }
+        },
+        "securityGroup": {
+            "title": "Security Group",
+            "description": "A Maximo security group (MAXGROUP). An existing group is updated in place. Place it before the applications whose conditional properties reference it, and after the applications and object structures whose signature options it grants.",
+            "type": "object",
+            "required": ["groupName"],
+            "properties": {
+                "_delete": {
+                    "description": "Flag to indicate that the security group should be deleted if it exists from the target system, together with its authorizations and restrictions. Maximo refuses to delete a group that still has users.",
+                    "type": "boolean",
+                    "default": false
+                },
+                "_retain": {
+                    "description": "Names of security group attributes whose existing values in the target system must be preserved when the security group already exists. Ignored when the security group is created.",
+                    "type": "array",
+                    "uniqueItems": true,
+                    "items": {
+                        "type": "string",
+                        "enum": ["description", "defaultApp", "workCenter", "startCenterTemplate", "independent", "authAllSites", "authAllGls", "authAllStorerooms", "authLaborAll", "authLaborCrew", "authLaborSelf", "authLaborSuper", "authPersonGroup", "authAllRepFacs", "nullRepFac", "sideNav", "passwordDuration", "passwordWarning", "maxSchedReport", "adhocCreateLimit", "reportStopLimit"]
+                    }
+                },
+                "groupName": {
+                    "description": "The name of the security group (MAXGROUP.GROUPNAME), case sensitive",
+                    "type": "string"
+                },
+                "description": {
+                    "description": "The description of the security group (MAXGROUP.DESCRIPTION)",
+                    "type": "string"
+                },
+                "defaultApp": {
+                    "description": "The application users of the group start in (MAXGROUP.DFLTAPP)",
+                    "type": "string"
+                },
+                "workCenter": {
+                    "description": "The work center users of the group start in (MAXGROUP.WORKCENTER)",
+                    "type": "string"
+                },
+                "startCenterTemplate": {
+                    "description": "The CONTENTUID of the start center template of the group (SCTEMPLATE.CONTENTUID), null to clear it",
+                    "type": ["string", "null"]
+                },
+                "independent": {
+                    "description": "Whether the group's authorizations are not combined with those of the user's other groups (MAXGROUP.INDEPENDENT)",
+                    "type": "boolean"
+                },
+                "authAllSites": {
+                    "description": "Authorize the group for all sites (MAXGROUP.AUTHALLSITES)",
+                    "type": "boolean"
+                },
+                "authAllGls": {
+                    "description": "Authorize the group for all general ledger components (MAXGROUP.AUTHALLGLS)",
+                    "type": "boolean"
+                },
+                "authAllStorerooms": {
+                    "description": "Authorize the group for all storerooms (MAXGROUP.AUTHALLSTOREROOMS)",
+                    "type": "boolean"
+                },
+                "authLaborAll": {
+                    "description": "Authorize the group for all labor (MAXGROUP.AUTHLABORALL)",
+                    "type": "boolean"
+                },
+                "authLaborCrew": {
+                    "description": "Authorize the group for the labor of the user's crew (MAXGROUP.AUTHLABORCREW)",
+                    "type": "boolean"
+                },
+                "authLaborSelf": {
+                    "description": "Authorize the group for the user's own labor (MAXGROUP.AUTHLABORSELF)",
+                    "type": "boolean"
+                },
+                "authLaborSuper": {
+                    "description": "Authorize the group for the labor the user supervises (MAXGROUP.AUTHLABORSUPER)",
+                    "type": "boolean"
+                },
+                "authPersonGroup": {
+                    "description": "Authorize the group for the labor of the user's person groups (MAXGROUP.AUTHPERSONGROUP)",
+                    "type": "boolean"
+                },
+                "authAllRepFacs": {
+                    "description": "Authorize the group for all repair facilities (MAXGROUP.AUTHALLREPFACS)",
+                    "type": "boolean"
+                },
+                "nullRepFac": {
+                    "description": "Authorize the group for records without a repair facility (MAXGROUP.NULLREPFAC)",
+                    "type": "boolean"
+                },
+                "sideNav": {
+                    "description": "Show the side navigation menu to the group (MAXGROUP.SIDENAV)",
+                    "type": "boolean"
+                },
+                "passwordDuration": {
+                    "description": "The number of days before a password expires (MAXGROUP.PASSWORDDURATION)",
+                    "type": "integer"
+                },
+                "passwordWarning": {
+                    "description": "The number of days before expiry a user is warned (MAXGROUP.PASSWORDWARNING)",
+                    "type": "integer"
+                },
+                "maxSchedReport": {
+                    "description": "The maximum number of scheduled reports a user may have (MAXGROUP.MAXSCHEDREPORT)",
+                    "type": "integer"
+                },
+                "adhocCreateLimit": {
+                    "description": "The maximum number of ad hoc reports a user may create (MAXGROUP.ADHOCCREATELIMIT)",
+                    "type": "integer"
+                },
+                "reportStopLimit": {
+                    "description": "The record limit at which a report stops (MAXGROUP.REPORTSTOPLIMIT)",
+                    "type": "integer"
+                },
+                "applicationAuthorizations": {
+                    "description": "Signature options granted to the group (APPLICATIONAUTH), added or updated by application and option. A grant the payload does not list is left in place; remove one with _delete.",
+                    "type": "array",
+                    "items": { "$ref": "#/definitions/applicationAuthorization" }
+                },
+                "dataRestrictions": {
+                    "description": "Data restrictions of the group (SECURITYRESTRICT), added or updated by application, object, attribute, type and restriction. A restriction the payload does not list is left in place; remove one with _delete.",
+                    "type": "array",
+                    "items": { "$ref": "#/definitions/dataRestriction" }
+                }
+            }
+        },
+        "applicationAuthorization": {
+            "title": "Application Authorization",
+            "description": "A signature option of an application or object structure granted to the security group (APPLICATIONAUTH).",
+            "type": "object",
+            "required": ["app", "optionName"],
+            "properties": {
+                "_delete": {
+                    "description": "Flag to indicate that the grant should be removed from the group if it exists in the target system.",
+                    "type": "boolean",
+                    "default": false
+                },
+                "_retain": {
+                    "description": "Names of application authorization attributes whose existing values in the target system must be preserved when the application authorization already exists. Ignored when the application authorization is created.",
+                    "type": "array",
+                    "uniqueItems": true,
+                    "items": {
+                        "type": "string",
+                        "enum": ["conditionNum"]
+                    }
+                },
+                "app": {
+                    "description": "The application or object structure of the signature option (APPLICATIONAUTH.APP)",
+                    "type": "string"
+                },
+                "optionName": {
+                    "description": "The signature option (APPLICATIONAUTH.OPTIONNAME)",
+                    "type": "string"
+                },
+                "conditionNum": {
+                    "description": "The condition under which the grant applies (APPLICATIONAUTH.CONDITIONNUM)",
+                    "type": "string"
+                }
+            }
+        },
+        "dataRestriction": {
+            "title": "Data Restriction",
+            "description": "A data restriction of the security group (SECURITYRESTRICT).",
+            "type": "object",
+            "required": ["objectName", "type", "restriction"],
+            "properties": {
+                "_delete": {
+                    "description": "Flag to indicate that the restriction should be removed from the group if it exists in the target system.",
+                    "type": "boolean",
+                    "default": false
+                },
+                "_retain": {
+                    "description": "Names of data restriction attributes whose existing values in the target system must be preserved when the data restriction already exists. Ignored when the data restriction is created.",
+                    "type": "array",
+                    "uniqueItems": true,
+                    "items": {
+                        "type": "string",
+                        "enum": ["conditionNum", "reevaluate"]
+                    }
+                },
+                "app": {
+                    "description": "The application or object structure the restriction applies to (SECURITYRESTRICT.APP), all of them when omitted",
+                    "type": "string"
+                },
+                "objectName": {
+                    "description": "The object restricted (SECURITYRESTRICT.OBJECTNAME)",
+                    "type": "string"
+                },
+                "attributeName": {
+                    "description": "The attribute restricted (SECURITYRESTRICT.ATTRIBUTENAME), for an attribute restriction",
+                    "type": "string"
+                },
+                "type": {
+                    "description": "The restriction type (SECURITYRESTRICT.TYPE, synonym domain RESTRICTTYPE): ATTR or ROW, or an internal value written as !VALUE!",
+                    "type": "string"
+                },
+                "restriction": {
+                    "description": "The restriction (SECURITYRESTRICT.RESTRICTION, synonym domain RESTRICTLEVEL), for example READONLY, HIDDEN, REQUIRED or QUALIFIED, or an internal value written as !VALUE!",
+                    "type": "string"
+                },
+                "conditionNum": {
+                    "description": "The condition under which the restriction applies (SECURITYRESTRICT.CONDITIONNUM)",
+                    "type": "string"
+                },
+                "reevaluate": {
+                    "description": "Whether the condition is reevaluated when the record changes (SECURITYRESTRICT.REEVALUATE)",
+                    "type": "boolean",
+                    "default": true
+                }
+            }
+        },
+        "condition": {
+            "title": "Condition",
+            "description": "A Maximo condition (CONDITION), evaluated as an expression or by a Java class. An existing condition is updated in place, because Maximo does not delete a condition that is in use.",
+            "type": "object",
+            "required": ["conditionNum"],
+            "properties": {
+                "_delete": {
+                    "description": "Flag to indicate that the condition should be deleted if it exists from the target system. Maximo refuses to delete a condition that is in use.",
+                    "type": "boolean",
+                    "default": false
+                },
+                "_retain": {
+                    "description": "Names of condition attributes whose existing values in the target system must be preserved when the condition already exists. Ignored when the condition is created.",
+                    "type": "array",
+                    "uniqueItems": true,
+                    "items": {
+                        "type": "string",
+                        "enum": ["className", "description", "expression", "noCaching", "type"]
+                    }
+                },
+                "conditionNum": {
+                    "description": "The identifier of the condition (CONDITION.CONDITIONNUM), upper case",
+                    "type": "string"
+                },
+                "type": {
+                    "description": "The type of the condition (CONDITION.TYPE). Takes the localized synonym domain value of the target Maximo, or the internal value written as !EXPRESSION! or !CLASS!.",
+                    "type": "string",
+                    "default": "!EXPRESSION!",
+                    "examples": ["!EXPRESSION!", "!CLASS!", "EXPRESSION", "CLASS"],
+                    "pattern": "^(?!!)|^![^!]+!$",
+                    "patternErrorMessage": "A value that starts with ! must be an internal value written as !VALUE!, for example !EXPRESSION!."
+                },
+                "description": {
+                    "description": "The description of the condition (CONDITION.DESCRIPTION)",
+                    "type": ["string", "null"]
+                },
+                "expression": {
+                    "description": "The expression of an EXPRESSION condition (CONDITION.EXPRESSION). Ignored for a CLASS condition.",
+                    "type": ["string", "null"]
+                },
+                "className": {
+                    "description": "The Java class of a CLASS condition (CONDITION.CLASSNAME). Ignored for an EXPRESSION condition.",
+                    "type": ["string", "null"]
+                },
+                "noCaching": {
+                    "description": "Whether Maximo evaluates the condition every time rather than caching its result (CONDITION.NOCACHING). Omitted or null, the attribute is left empty, which caches like false.",
+                    "type": ["boolean", "null"]
+                }
+            }
+        },
+        "variable": {
+            "title": "Variable",
+            "description": "A Maximo variable (MAXVARTYPE) with its values (MAXVARS) for the system, organizations and sites. The values are replaced as a whole, so a value the target system has but this file does not list is deleted unless \"values\" is retained.",
+            "type": "object",
+            "required": ["varName", "varType"],
+            "properties": {
+                "_delete": {
+                    "description": "Flag to indicate that the variable and all of its values should be deleted if they exist from the target system.",
+                    "type": "boolean",
+                    "default": false
+                },
+                "_retain": {
+                    "description": "Names of variable attributes whose existing values in the target system must be preserved when the variable already exists. Retaining \"values\" keeps the values the target system has but this file does not list. Ignored when the variable is created.",
+                    "type": "array",
+                    "uniqueItems": true,
+                    "items": {
+                        "type": "string",
+                        "enum": ["defaultValue", "description", "values"]
+                    }
+                },
+                "varName": {
+                    "description": "The name of the variable (MAXVARTYPE.VARNAME), case sensitive",
+                    "type": "string",
+                    "maxLength": 30
+                },
+                "varType": {
+                    "description": "The scope at which the variable is set (MAXVARTYPE.VARTYPE)",
+                    "type": "string",
+                    "enum": ["SYSTEM", "ORG", "SITE"]
+                },
+                "defaultValue": {
+                    "description": "The default value of the variable (MAXVARTYPE.DEFAULTVALUE)",
+                    "type": ["string", "null"],
+                    "maxLength": 254
+                },
+                "description": {
+                    "description": "The description of the variable (MAXVARTYPE.DESCRIPTION)",
+                    "type": ["string", "null"],
+                    "maxLength": 150
+                },
+                "values": {
+                    "description": "The values of the variable (MAXVARS). A SYSTEM value has neither orgId nor siteId, an ORG value has orgId only and a SITE value requires siteId, judged by the value's varType or else the variable's.",
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "_delete": {
+                                "description": "Flag to indicate that this value should be deleted if it exists from the target system.",
+                                "type": "boolean",
+                                "default": false
+                            },
+                            "_retain": {
+                                "description": "Names of value attributes whose existing values in the target system must be preserved when the value already exists. Ignored when the value is created.",
+                                "type": "array",
+                                "uniqueItems": true,
+                                "items": {
+                                    "type": "string",
+                                    "enum": ["varValue"]
+                                }
+                            },
+                            "orgId": {
+                                "description": "The organization of the value (MAXVARS.ORGID)",
+                                "type": ["string", "null"],
+                                "maxLength": 8
+                            },
+                            "siteId": {
+                                "description": "The site of the value (MAXVARS.SITEID)",
+                                "type": ["string", "null"],
+                                "maxLength": 8
+                            },
+                            "varType": {
+                                "description": "The scope of this value (MAXVARS.VARTYPE). Omitted, it follows the variable's varType. Maximo leaves it empty on some of its own variables, so it may be null.",
+                                "type": ["string", "null"],
+                                "enum": ["SYSTEM", "ORG", "SITE", null]
+                            },
+                            "varValue": {
+                                "description": "The value of the variable (MAXVARS.VARVALUE)",
+                                "type": ["string", "null"],
+                                "maxLength": 254
+                            }
+                        }
                     }
                 }
             }

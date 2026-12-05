@@ -25,7 +25,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
         directory: './',
         deleteAll: false,
         deleteList: 'delete.json',
-        configurationTimeout: 5
+        configurationTimeout: 5,
+        compatibilityMode: false
     }),
     log: Object.freeze({
         timeout: 30
@@ -38,7 +39,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
         file: undefined,
         dbcType: undefined,
         where: undefined,
-        object: undefined
+        object: undefined,
+        baseline: undefined
     })
 });
 

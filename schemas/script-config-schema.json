@@ -2,7 +2,7 @@
     "$schema": "http://json-schema.org/draft-07/schema#",
     "$id": "https://raw.githubusercontent.com/sharptree/vscode-autoscript-deploy/main/schemas/script-config-schema.json",
     "title": "Naviam Automation Script scriptConfig",
-    "description": "Schema for the scriptConfig object parsed and deployed by NAVIAM.AUTOSCRIPT.DEPLOY.",
+    "description": "Schema for the scriptConfig object parsed and deployed by NAVIAM.AUTOSCRIPT.LIBRARY.",
     "type": "object",
     "additionalProperties": false,
     "properties": {
@@ -51,36 +51,48 @@
         },
         "messages": {
             "type": "array",
-            "description": "MAXMESSAGES entries to create or update.",
+            "deprecated": true,
+            "deprecationMessage": "Deprecated: move messages to a declarative JSON configuration file or enable compatibilityMode.",
+            "description": "Deprecated (requires compatibilityMode): MAXMESSAGES entries to create or update.",
             "items": {
                 "$ref": "#/definitions/message"
             }
         },
         "maxvars": {
             "type": "array",
-            "description": "MAXVARTYPE/MAXVARS entries to create or update.",
+            "deprecated": true,
+            "deprecationMessage": "Deprecated: move maxvars to a declarative JSON configuration file or enable compatibilityMode.",
+            "description": "Deprecated (requires compatibilityMode): MAXVARTYPE/MAXVARS entries to create or update.",
             "items": {
                 "$ref": "#/definitions/maxvar"
             }
         },
         "properties": {
             "type": "array",
-            "description": "MAXPROP entries to create or update.",
+            "deprecated": true,
+            "deprecationMessage": "Deprecated: move properties to a declarative JSON configuration file or enable compatibilityMode.",
+            "description": "Deprecated (requires compatibilityMode): MAXPROP entries to create or update.",
             "items": {
                 "$ref": "#/definitions/property"
             }
         },
         "onDeploy": {
             "type": "string",
-            "description": "Function name in the deployed script to invoke after deployment."
+            "deprecated": true,
+            "deprecationMessage": "Deprecated: use a deployment manifest (\"kind\": \"deployScript\") or declarative JSON configuration, or enable compatibilityMode.",
+            "description": "Deprecated (requires compatibilityMode): Function name in the deployed script to invoke after deployment."
         },
         "onDeployScript": {
             "type": "string",
-            "description": "Name of a separate deploy script to run after deployment."
+            "deprecated": true,
+            "deprecationMessage": "Deprecated: use a deployment manifest (\"kind\": \"deployScript\") or declarative JSON configuration, or enable compatibilityMode.",
+            "description": "Deprecated (requires compatibilityMode): Name of a separate deploy script to run after deployment."
         },
         "deleteDeployScript": {
             "type": "boolean",
-            "description": "Delete the deploy script after execution."
+            "deprecated": true,
+            "deprecationMessage": "Deprecated: only applies when onDeployScript is used with compatibilityMode enabled.",
+            "description": "Deprecated (requires compatibilityMode): Delete the deploy script after execution."
         }
     },
     "required": ["autoscript"],

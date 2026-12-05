@@ -22,6 +22,8 @@ import {
 
 import * as fs from 'fs';
 import * as path from 'path';
+import { text } from 'stream/consumers';
+import { fileURLToPath } from 'url';
 
 import MaximoConfig from './maximo-config.js';
 import { TextDecoder } from 'util';
@@ -31,7 +33,27 @@ import { assertCreateOnlyOutcome, createOnlyParams } from '../deploy/create-only
 
 const LOG_SOURCE = 'MaximoClient';
 
+const SCRIPT_VERSION =
+    typeof __MDT_VERSION__ === 'string'
+        ? __MDT_VERSION__
+        : JSON.parse(fs.readFileSync(path.resolve(fileURLToPath(import.meta.url), '../../../../package.json'), 'utf8')).version;
+
+function serverErrorReason(data) {
+    return (data && (data.message || data.error)) || 'the server did not answer';
+}
+
 export default class MaximoClient {
+    static RETIRED_SCRIPTS = [
+        'NAVIAM.AUTOSCRIPT.ADMIN',
+        'NAVIAM.AUTOSCRIPT.FORM',
+        'NAVIAM.AUTOSCRIPT.REPORT',
+        'NAVIAM.AUTOSCRIPT.SCREENS',
+        'NAVIAM.AUTOSCRIPT.OBJECTS',
+        'NAVIAM.AUTOSCRIPT.DEPLOY',
+        'NAVIAM.AUTOSCRIPT.STORE',
+        'NAVIAM.AUTOSCRIPT.EXTRACT'
+    ];
+
     constructor(config) {
         if (!(config instanceof MaximoConfig)) {
             throw 'config parameter must be an instance of MaximoConfig';
@@ -44,8 +66,8 @@ export default class MaximoClient {
         }
         this.retry = true;
 
-        this.requiredScriptVersion = '1.70.1';
-        this.currentScriptVersion = '1.70.1';
+        this.requiredScriptVersion = SCRIPT_VERSION;
+        this.currentScriptVersion = SCRIPT_VERSION;
 
         this.adminModeRetryCount = 0;
 
@@ -498,12 +520,13 @@ export default class MaximoClient {
         });
 
         const options = {
-            url: 'script/naviam.autoscript.deploy/source/' + (isPython ? 'python' : ''),
+            url: 'script/naviam.autoscript.library/scripts/source',
             method: MaximoClient.Method.POST,
             headers: {
                 'Content-Type': 'text/plain',
                 Accept: 'application/json'
             },
+            params: isPython ? { language: 'python' } : undefined,
             data: script
         };
 
@@ -522,96 +545,47 @@ export default class MaximoClient {
         return result.data;
     }
 
-    async dbConfigRequired() {
-        const headers = new Map();
-        headers['Content-Type'] = 'application/json';
+    async _requestJson(url, { method = MaximoClient.Method.GET, params, data, accept, errorPrefix } = {}) {
+        const headers = {
+            'Content-Type': 'application/json',
+            ...(accept ? { Accept: accept } : {})
+        };
         const options = {
-            url: 'script/naviam.autoscript.admin/configdbrequired',
-            method: MaximoClient.Method.GET,
-            headers: { common: headers }
+            url,
+            method,
+            headers,
+            ...(typeof params !== 'undefined' ? { params } : {}),
+            ...(typeof data !== 'undefined' ? { data } : {})
         };
 
         // @ts-ignore
         const response = await this.client.request(options);
-
-        if (typeof response.data.status !== 'undefined' && response.data.status === 'ok') {
-            if (typeof response.data.configDBRequired !== 'undefined') {
-                return response.data.configDBRequired;
-            } else {
-                return false;
-            }
-        } else {
-            throw new MaximoError('Error checking if database configuration is required: ' + response.data.error);
+        const body = response && response.data;
+        if (body && typeof body === 'object' && body.status === 'success') {
+            return body;
         }
+        const reason = serverErrorReason(body);
+        throw errorPrefix ? new MaximoError(`${errorPrefix}: ${reason}`) : new Error(reason);
     }
 
-    async dbConfigRequiresAdminMode() {
-        const headers = new Map();
-        headers['Content-Type'] = 'application/json';
-        const options = {
-            url: 'script/naviam.autoscript.admin/configdbrequiresadminmode',
-            method: MaximoClient.Method.GET,
-            headers: { common: headers }
-        };
-
-        // @ts-ignore
-        const response = await this.client.request(options);
-
-        if (typeof response.data.status !== 'undefined' && response.data.status === 'ok') {
-            if (typeof response.data.configDBRequiresAdminMode !== 'undefined') {
-                return response.data.configDBRequiresAdminMode;
-            } else {
-                return false;
-            }
-        } else {
-            throw new MaximoError('Error checking if database configuration requires admin mode: ' + response.data.error);
-        }
-    }
-
-    async setAdminMode(on) {
-        const headers = new Map();
-        headers['Content-Type'] = 'application/json';
-        const options = {
-            url: `script/naviam.autoscript.admin/adminmode${on ? 'on' : 'off'}`,
-            method: MaximoClient.Method.POST,
-            headers: { common: headers }
-        };
-
-        // @ts-ignore
-        const response = await this.client.request(options);
-
-        if (response.data.status !== 'ok') {
-            throw new MaximoError(`Error setting Admin Mode ${on ? 'On' : 'Off'}: ` + response.data.error);
-        }
-    }
-
-    async isAdminModeOn() {
-        const headers = new Map();
-        headers['Content-Type'] = 'application/json';
-        const options = {
-            url: 'script/naviam.autoscript.admin/adminmodeon',
-            method: MaximoClient.Method.GET,
-            headers: { common: headers }
-        };
-
-        // @ts-ignore
+    async adminStatus() {
         try {
-            const response = await this.client.request(options);
-
-            if (typeof response.data.status !== 'undefined' && response.data.status === 'ok') {
-                if (typeof response.data.adminModeOn !== 'undefined') {
-                    return response.data.adminModeOn;
-                } else {
-                    return false;
-                }
-            } else {
-                throw new MaximoError('Error checking if admin mode is on: ' + response.data.error);
-            }
+            const data = await this._requestJson('script/naviam.autoscript.library/admin', {
+                errorPrefix: 'Error checking administrative status'
+            });
+            return {
+                adminModeOn: Boolean(data.adminModeOn),
+                configuring: Boolean(data.configuring),
+                configDBRequired: Boolean(data.configDBRequired),
+                configDBRequiresAdminMode: Boolean(data.configDBRequiresAdminMode),
+                configDBLevel: typeof data.configDBLevel === 'number' ? data.configDBLevel : 0,
+                esig: data.esig && typeof data.esig === 'object' ? data.esig : {}
+            };
         } catch (error) {
             if (error.code === 'ECONNABORTED' && error.message && error.message.includes('timeout') && this.adminModeRetryCount < 10) {
                 this.adminModeRetryCount++;
-                Logger.debug('Retrying isAdminModeOn due to timeout, attempt ' + this.adminModeRetryCount, LOG_SOURCE);
-                return await this.isAdminModeOn();
+                Logger.debug('Retrying adminStatus due to timeout, attempt ' + this.adminModeRetryCount, LOG_SOURCE);
+                return await this.adminStatus();
             } else {
                 throw error;
             }
@@ -620,112 +594,36 @@ export default class MaximoClient {
         }
     }
 
-    async getAdminModeEsigEnabled() {
-        const headers = new Map();
-        headers['Content-Type'] = 'application/json';
-        const options = {
-            url: 'script/naviam.autoscript.admin/sigoptionesig',
-            method: MaximoClient.Method.GET,
-            headers: { common: headers }
-        };
-
-        // @ts-ignore
-        const response = await this.client.request(options);
-
-        if (typeof response.data.status !== 'undefined' && response.data.status === 'ok') {
-            if (typeof response.data.sigOptionEsig !== 'undefined') {
-                return response.data.sigOptionEsig;
-            } else {
-                return {};
-            }
-        } else {
-            throw new MaximoError('Error checking Admin Mode e-signature options: ' + response.data.error);
-        }
+    async setAdminMode(on) {
+        await this._requestJson('script/naviam.autoscript.library/admin/mode', {
+            method: MaximoClient.Method.POST,
+            data: JSON.stringify({ enabled: Boolean(on) }),
+            errorPrefix: `Error setting Admin Mode ${on ? 'On' : 'Off'}`
+        });
     }
 
     async setAdminModeEsigEnabled(values) {
-        const headers = new Map();
-        headers['Content-Type'] = 'application/json';
-        const options = {
-            url: 'script/naviam.autoscript.admin/sigoptionesig',
+        await this._requestJson('script/naviam.autoscript.library/admin/esig', {
             method: MaximoClient.Method.POST,
-            headers: { common: headers },
-            data: JSON.stringify(values)
-        };
-
-        // @ts-ignore
-        const response = await this.client.request(options);
-
-        if (typeof response.data.status !== 'undefined' && response.data.status === 'ok') {
-            return true;
-        } else {
-            throw new MaximoError('Error updating Admin Mode e-signature options: ' + response.data.error);
-        }
-    }
-
-    async dbConfigInProgress() {
-        const headers = new Map();
-        headers['Content-Type'] = 'application/json';
-        const options = {
-            url: 'script/naviam.autoscript.admin/configuring',
-            method: MaximoClient.Method.GET,
-            headers: { common: headers }
-        };
-
-        // @ts-ignore
-        const response = await this.client.request(options);
-
-        if (typeof response.data.status !== 'undefined' && response.data.status === 'ok') {
-            if (typeof response.data.configuring !== 'undefined') {
-                return response.data.configuring;
-            } else {
-                return false;
-            }
-        } else {
-            throw new MaximoError('Error checking database configuration is in progress: ' + response.data.error);
-        }
+            data: JSON.stringify(values),
+            errorPrefix: 'Error updating Admin Mode e-signature options'
+        });
+        return true;
     }
 
     async dbConfigMessages() {
-        const headers = new Map();
-        headers['Content-Type'] = 'application/json';
-        const options = {
-            url: 'script/naviam.autoscript.admin/configmessages',
-            method: MaximoClient.Method.GET,
-            headers: { common: headers }
-        };
-
-        // @ts-ignore
-        const response = await this.client.request(options);
-
-        if (typeof response.data.status !== 'undefined' && response.data.status === 'ok') {
-            return response.data.messages;
-        } else {
-            throw new MaximoError('Error checking database configuration is in progress: ' + response.data.error);
-        }
+        const data = await this._requestJson('script/naviam.autoscript.library/admin/dbconfig/messages', {
+            errorPrefix: 'Error checking database configuration messages'
+        });
+        return data.messages || '';
     }
 
     async applyDBConfig() {
-        const headers = new Map();
-        headers['Content-Type'] = 'application/json';
-        const options = {
-            url: 'script/naviam.autoscript.admin/applyconfigdb',
+        await this._requestJson('script/naviam.autoscript.library/admin/dbconfig/apply', {
             method: MaximoClient.Method.POST,
-            headers: { common: headers }
-        };
-
-        // @ts-ignore
-        const response = await this.client.request(options);
-
-        if (typeof response.data.status !== 'undefined' && response.data.status === 'ok') {
-            if (typeof response.data.configDBRequiresAdminMode !== 'undefined') {
-                return response.data.configDBRequiresAdminMode;
-            } else {
-                return false;
-            }
-        } else {
-            throw new MaximoError('Error applying database configuration: ' + response.data.error);
-        }
+            errorPrefix: 'Error applying database configuration'
+        });
+        return true;
     }
 
     /**
@@ -757,27 +655,12 @@ export default class MaximoClient {
     }
 
     async _requestRetainedSnapshots(action, json) {
-        const headers = new Map();
-        headers['Content-Type'] = 'application/json';
-        headers['Accept'] = 'application/json';
-
-        const options = {
-            url: 'script/naviam.autoscript.deploy/snapshots/' + action,
+        return await this._requestJson('script/naviam.autoscript.library/config/snapshots/' + action, {
             method: MaximoClient.Method.POST,
-            headers: { common: headers },
-            data: json
-        };
-
-        // @ts-ignore
-        const response = await this.client.request(options);
-        const data = response.data;
-
-        if (!data || typeof data !== 'object' || data.status !== 'ok') {
-            const reason = (data && (data.message || data.error)) || 'the server did not answer';
-            throw new MaximoError(`Error reading retained values snapshots: ${reason}`);
-        }
-
-        return data;
+            data: json,
+            accept: 'application/json',
+            errorPrefix: 'Error reading retained values snapshots'
+        });
     }
 
     async postConfig(json, cancelToken, progress) {
@@ -786,47 +669,32 @@ export default class MaximoClient {
             LOG_SOURCE
         );
 
-        const headers = new Map();
-        headers['Content-Type'] = 'application/json';
-        headers['Accept'] = 'text/event-stream';
+        const headers = {
+            'Content-Type': 'application/json',
+            Accept: 'text/event-stream'
+        };
 
         const configOptions = {
-            url: 'script/naviam.autoscript.deploy/config',
+            url: 'script/naviam.autoscript.library/config',
             method: MaximoClient.Method.POST,
-            headers: { common: headers },
+            headers,
             responseType: 'stream',
+            // The timeout stays on the socket while the stream is read, so it bounds the silence between events.
+            timeout: this.config.configurationTimeout,
             data: json
         };
 
         // @ts-ignore
         const response = await this.client.request(configOptions);
 
-        let contentType = response.headers['content-type'];
+        let contentType = response.headers && response.headers['content-type'];
         Logger.debug(`Configuration deploy response content type: ${contentType || 'unknown'}.`, LOG_SOURCE);
-
-        var deployId = null;
 
         var cancelRequested = false;
 
         if (cancelToken) {
-            cancelToken.onCancellationRequested(async () => {
-                Logger.debug(`Configuration deploy cancellation requested (deployIdAvailable=${deployId != null}).`, LOG_SOURCE);
-                if (deployId != null) {
-                    const cancelOptions = {
-                        url: 'script/naviam.autoscript.deploy',
-                        method: MaximoClient.Method.PUT,
-                        headers: {
-                            Accept: 'application/json'
-                        },
-                        params: {
-                            deployId: deployId,
-                            cancel: 'true'
-                        }
-                    };
-
-                    // @ts-ignore
-                    this.client.request(cancelOptions);
-                }
+            cancelToken.onCancellationRequested(() => {
+                Logger.debug('Configuration deploy cancellation requested.', LOG_SOURCE);
                 cancelRequested = true;
             });
         }
@@ -835,111 +703,93 @@ export default class MaximoClient {
             Logger.debug('Configuration deploy is using SSE streaming.', LOG_SOURCE);
             var result = await new Promise((resolve, reject) => {
                 var dataBuffer = '';
-                var isSSE = true;
-                var firstData = true;
+                var errorMessage = null;
+                var decoder = new TextDecoder('utf-8');
 
-                if (typeof response.data !== 'undefined') {
-                    if (typeof response.data.on !== 'function') {
-                        Logger.debug('Configuration deploy stream did not expose an event emitter.', LOG_SOURCE);
-                        return;
-                    }
+                const processMessages = (rawMessages) => {
+                    rawMessages.split('\n\n').forEach((message) => {
+                        if (!message.trim()) {
+                            return;
+                        }
+                        let eventName = null;
+                        const dataLines = [];
+                        message.split('\n').forEach((line) => {
+                            const sep = line.indexOf(': ');
+                            if (sep > 0) {
+                                const key = line.substring(0, sep);
+                                const value = line.substring(sep + 2);
+                                if (key === 'event') {
+                                    eventName = value;
+                                } else if (key === 'data') {
+                                    dataLines.push(value);
+                                }
+                            }
+                        });
+
+                        if (typeof eventName !== 'string' || dataLines.length === 0) {
+                            return;
+                        }
+                        const eventData = dataLines.join('\n');
+                        switch (eventName) {
+                            case 'progress':
+                                Logger.info(eventData, LOG_SOURCE);
+                                if (progress) {
+                                    progress.report({ message: eventData });
+                                }
+                                break;
+                            case 'warning':
+                                Logger.warn(eventData, LOG_SOURCE);
+                                if (progress) {
+                                    progress.report({ message: '⚠️ ' + eventData });
+                                }
+                                break;
+                            case 'info':
+                                Logger.info(eventData, LOG_SOURCE);
+                                break;
+                            case 'error':
+                                Logger.error(eventData, null, LOG_SOURCE);
+                                errorMessage = eventData;
+                                break;
+                            default:
+                                break;
+                        }
+                    });
+                };
+
+                if (response.data && typeof response.data.on === 'function') {
                     response.data.on('data', (data) => {
                         if (cancelRequested) {
                             Logger.debug('Configuration deploy stream handler stopped due to cancellation.', LOG_SOURCE);
-                            resolve();
-                        } else {
-                            if (data && data instanceof Uint8Array) {
-                                let decoder = new TextDecoder('utf-8');
-                                let sData = decoder.decode(data);
-
-                                if (sData) {
-                                    if (firstData) {
-                                        if (sData.indexOf('data: ') <= 0 && sData.indexOf('id: ') <= 0) {
-                                            isSSE = false;
-                                            Logger.debug('Configuration deploy response did not match SSE framing on first chunk.', LOG_SOURCE);
-                                        }
-                                        firstData = false;
-                                    }
-
-                                    if (isSSE) {
-                                        dataBuffer += sData;
-
-                                        if (dataBuffer.indexOf('\n\n') > 0) {
-                                            sData = dataBuffer.substring(0, dataBuffer.lastIndexOf('\n\n'));
-                                            dataBuffer = dataBuffer.substring(dataBuffer.lastIndexOf('\n\n') + 2);
-
-                                            var messages = sData.split('\n\n');
-                                            messages.forEach((message) => {
-                                                if (message.indexOf(': ') > 0) {
-                                                    var parts = message.split('\n');
-                                                    var event = {};
-                                                    parts.forEach((part) => {
-                                                        if (part.indexOf(': ') > 0) {
-                                                            var key = part.substring(0, part.indexOf(': '));
-                                                            var value = part.substring(part.indexOf(': ') + 2);
-                                                            event[key] = value;
-                                                        }
-                                                    });
-
-                                                    if (typeof event.event === 'string') {
-                                                        switch (event.event) {
-                                                            case 'progress':
-                                                                if (typeof event.data === 'string') {
-                                                                    Logger.info(event.data, LOG_SOURCE);
-                                                                    if (typeof progress !== 'undefined' && progress !== null) {
-                                                                        progress.report({
-                                                                            message: event.data
-                                                                        });
-                                                                    }
-                                                                }
-                                                                break;
-                                                            case 'warning':
-                                                                if (typeof event.data === 'string') {
-                                                                    Logger.warn(event.data, LOG_SOURCE);
-                                                                    if (typeof progress !== 'undefined' && progress !== null) {
-                                                                        progress.report({
-                                                                            message: '⚠️ ' + event.data
-                                                                        });
-                                                                    }
-                                                                }
-                                                                break;
-                                                            case 'info':
-                                                                if (typeof event.data === 'string') {
-                                                                    Logger.info(event.data, LOG_SOURCE);
-                                                                }
-                                                                break;
-                                                            case 'error':
-                                                                if (typeof event.data === 'string') {
-                                                                    Logger.error(event.data, null, LOG_SOURCE);
-                                                                    resolve({ status: 'error', message: event.data });
-                                                                }
-                                                                break;
-                                                            default:
-                                                                break;
-                                                        }
-                                                    }
-                                                }
-                                            });
-                                        }
-                                    }
-                                }
+                            resolve(undefined);
+                        } else if (data && data instanceof Uint8Array) {
+                            dataBuffer += decoder.decode(data, { stream: true }).replace(/\r\n/g, '\n');
+                            const splitAt = dataBuffer.lastIndexOf('\n\n');
+                            if (splitAt >= 0) {
+                                processMessages(dataBuffer.substring(0, splitAt));
+                                dataBuffer = dataBuffer.substring(splitAt + 2);
                             }
                         }
                     });
 
                     response.data.on('end', () => {
+                        dataBuffer += decoder.decode().replace(/\r\n/g, '\n');
+                        if (dataBuffer.trim()) {
+                            processMessages(dataBuffer);
+                        }
                         Logger.debug('Configuration deploy stream completed.', LOG_SOURCE);
-                        resolve({ status: 'success' });
+                        resolve(errorMessage ? { status: 'error', message: errorMessage } : { status: 'success' });
                     });
 
                     response.data.on('error', (error) => {
                         Logger.error(`Configuration deploy stream error: ${error.message}`, error, LOG_SOURCE);
-                        reject({ status: 'error', message: error.message });
+                        reject(new MaximoError('Error applying configuration: ' + error.message));
                     });
+                } else {
+                    resolve({ status: 'success' });
                 }
             });
 
-            if (typeof result !== 'undefined' && result.status === 'error') {
+            if (result && result.status === 'error') {
                 if (result.message.startsWith('psdi.util')) {
                     result.message = result.message.substring(result.message.indexOf(':') + 1).trim();
                 }
@@ -950,9 +800,20 @@ export default class MaximoClient {
             }
         } else {
             Logger.debug('Configuration deploy returned a non-stream response.', LOG_SOURCE);
-            if (typeof response.data.status !== 'undefined' && response.data.status === 'error') {
-                Logger.error(`Error applying JSON configuration: ${response.data.message}`, null, LOG_SOURCE);
-                throw new MaximoError('Error applying JSON configuration: ' + response.data.message);
+            let payload = response.data;
+            if (payload && typeof payload.on === 'function') {
+                const raw = await text(payload);
+                try {
+                    payload = JSON.parse(raw);
+                } catch {
+                    payload = null;
+                }
+            }
+
+            if (payload && payload.status === 'error') {
+                const message = serverErrorReason(payload);
+                Logger.error(`Error applying JSON configuration: ${message}`, null, LOG_SOURCE);
+                throw new MaximoError('Error applying JSON configuration: ' + message);
             }
             Logger.info('Configuration deploy completed successfully.', LOG_SOURCE);
         }
@@ -968,22 +829,28 @@ export default class MaximoClient {
      * @param {string} fileName the file the script came from, which determines its language
      * @returns {Promise<object>} the server's result
      */
-    async postDeployScript(script, fileName) {
+    async postDeployScript(script, fileName, options = {}) {
         const isPython = fileName.endsWith('.py') || fileName.endsWith('.jy');
+        const compatibilityMode = Boolean(this.config.compatibilityMode || options.compatibilityMode);
         Logger.info(`Running deploy script ${fileName}.`, LOG_SOURCE);
 
-        const options = {
-            url: 'script/naviam.autoscript.deploy/deployscript' + (isPython ? '/python' : ''),
+        const params = {
+            ...(isPython ? { language: 'python' } : {}),
+            ...(compatibilityMode ? { compatibilityMode: 'true' } : {})
+        };
+        const requestOptions = {
+            url: 'script/naviam.autoscript.library/scripts/run',
             method: MaximoClient.Method.POST,
             headers: {
                 'Content-Type': 'text/plain',
                 Accept: 'application/json'
             },
+            params: Object.keys(params).length > 0 ? params : undefined,
             data: script
         };
 
         // @ts-ignore
-        const result = await this.client.request(options);
+        const result = await this.client.request(requestOptions);
 
         // Maximo answers 200 with a status of "error" when the script itself fails, so the body has
         // to be inspected rather than the HTTP status.
@@ -1000,29 +867,42 @@ export default class MaximoClient {
             message: `Deploying script ${fileName}`
         });
 
+        const compatibilityMode = Boolean(this.config.compatibilityMode || options.compatibilityMode);
+
         if (deployScript) {
             Logger.debug(`Submitting pre-deploy script for ${fileName}.`, LOG_SOURCE);
+            const sidecarParams = {
+                ...(isPython ? { language: 'python' } : {}),
+                ...(compatibilityMode ? { compatibilityMode: 'true' } : {})
+            };
             const deployOptions = {
-                url: 'script/naviam.autoscript.deploy' + (isPython ? '/python' : ''),
+                url: 'script/naviam.autoscript.library/scripts',
                 method: MaximoClient.Method.POST,
                 headers: {
                     'Content-Type': 'text/plain',
                     Accept: 'application/json'
                 },
+                params: Object.keys(sidecarParams).length > 0 ? sidecarParams : undefined,
                 data: deployScript
             };
             // @ts-ignore
             await this.client.request(deployOptions);
         }
 
+        const scriptParams = {
+            ...(createOnlyParams(options) || {}),
+            ...(isPython ? { language: 'python' } : {}),
+            ...(compatibilityMode ? { compatibilityMode: 'true' } : {})
+        };
+
         const requestOptions = {
-            url: 'script/naviam.autoscript.deploy' + (isPython ? '/python' : ''),
+            url: 'script/naviam.autoscript.library/scripts',
             method: MaximoClient.Method.POST,
             headers: {
                 'Content-Type': 'text/plain',
                 Accept: 'application/json'
             },
-            params: createOnlyParams(options),
+            params: Object.keys(scriptParams).length > 0 ? scriptParams : undefined,
             data: script
         };
 
@@ -1053,7 +933,7 @@ export default class MaximoClient {
                 Logger.debug(`Cancellation requested for script ${fileName} (deployIdAvailable=${deployId != null}).`, LOG_SOURCE);
                 if (deployId != null) {
                     const cancelOptions = {
-                        url: 'script/naviam.autoscript.deploy',
+                        url: 'script/naviam.autoscript.legacy',
                         method: MaximoClient.Method.PUT,
                         headers: {
                             Accept: 'application/json'
@@ -1083,7 +963,7 @@ export default class MaximoClient {
             });
 
             const checkOptions = {
-                url: 'script/naviam.autoscript.deploy',
+                url: 'script/naviam.autoscript.legacy',
                 method: MaximoClient.Method.GET,
                 headers: {
                     'Content-Type': 'text/plain',
@@ -1153,7 +1033,7 @@ export default class MaximoClient {
         });
 
         const requestOptions = {
-            url: 'script/naviam.autoscript.screens',
+            url: 'script/naviam.autoscript.library/screens',
             method: MaximoClient.Method.POST,
             headers: {
                 'Content-Type': 'text/plain',
@@ -1176,6 +1056,9 @@ export default class MaximoClient {
             message: `Deploying screen ${fileName}`
         });
         assertCreateOnlyOutcome(result.data, options);
+        if (Array.isArray(result?.data?.warnings)) {
+            result.data.warnings.forEach((warning) => Logger.warn(`${fileName}: ${warning}`, LOG_SOURCE));
+        }
         return result.data;
     }
 
@@ -1186,7 +1069,7 @@ export default class MaximoClient {
         });
 
         const requestOptions = {
-            url: 'script/naviam.autoscript.report',
+            url: 'script/naviam.autoscript.library/reports',
             method: MaximoClient.Method.POST,
             headers: {
                 'Content-Type': 'text/plain',
@@ -1219,7 +1102,7 @@ export default class MaximoClient {
         });
 
         const requestOptions = {
-            url: 'script/naviam.autoscript.form',
+            url: 'script/naviam.autoscript.library/forms',
             method: MaximoClient.Method.POST,
             headers: {
                 'Content-Type': 'text/plain',
@@ -1246,45 +1129,21 @@ export default class MaximoClient {
     }
 
     async installed() {
-        const headers = new Map();
-        headers['Content-Type'] = 'application/json';
-        const options = {
-            url: `os/${this.scriptEndpoint}?oslc.select=autoscript&oslc.where=autoscript="NAVIAM.AUTOSCRIPT.DEPLOY"`,
-            method: MaximoClient.Method.GET,
-            headers: { common: headers }
-        };
-
-        try {
-            // @ts-ignore
-            const response = await this.client.request(options);
-            if (!response || response.headers['content-type'] !== 'application/json') {
-                throw new MaximoError('Received an unexpected response from the server. Content-Type header is not application/json.');
-            }
-
-            return response.data.member.length !== 0;
-        } catch (e) {
-            // If the response is BMXAA9301E the MXSCRIPT endpoint is not available.
-            // If the response is BMXAA0024E the MXSCRIPT endpoint is not configured with security.
-            if (e.reasonCode && (e.reasonCode === 'BMXAA9301E' || e.reasonCode === 'BMXAA0024E')) {
-                this.scriptEndpoint = 'mxapiautoscript';
-                return await this.installed();
-            }
-        }
+        return (await this.scriptStatus('NAVIAM.AUTOSCRIPT.LIBRARY')).installed;
     }
 
     /**
      * Looks up an automation script by name through the script object structure, without calling it.
      *
      * @param {string} scriptName the AUTOSCRIPT name, as Maximo stores it.
-     * @returns {Promise<{installed: boolean, active: boolean}>}
+     * @returns {Promise<{installed: boolean, active: boolean, version: string | null}>}
      */
     async scriptStatus(scriptName) {
-        const headers = new Map();
-        headers['Content-Type'] = 'application/json';
+        const headers = { 'Content-Type': 'application/json' };
         const options = {
-            url: `os/${this.scriptEndpoint}?oslc.select=autoscript,active&oslc.where=autoscript="${scriptName}"`,
+            url: `os/${this.scriptEndpoint}?oslc.select=autoscript,active,version&oslc.where=autoscript="${scriptName}"`,
             method: MaximoClient.Method.GET,
-            headers: { common: headers }
+            headers
         };
 
         try {
@@ -1295,11 +1154,14 @@ export default class MaximoClient {
                 throw new MaximoError('Received an unexpected response from the server when looking up an automation script.');
             }
             if (member.length === 0) {
-                return { installed: false, active: false };
+                return { installed: false, active: false, version: null };
             }
-            return { installed: true, active: member[0].active !== false };
+            return {
+                installed: true,
+                active: member[0].active !== false,
+                version: member[0].version || null
+            };
         } catch (e) {
-            // See installed(): fall back to MXAPIAUTOSCRIPT when MXSCRIPT is unavailable or unsecured.
             if (this.scriptEndpoint !== 'mxapiautoscript' && e.reasonCode && (e.reasonCode === 'BMXAA9301E' || e.reasonCode === 'BMXAA0024E')) {
                 this.scriptEndpoint = 'mxapiautoscript';
                 return await this.scriptStatus(scriptName);
@@ -1309,32 +1171,16 @@ export default class MaximoClient {
     }
 
     async upgradeRequired() {
-        const headers = new Map();
-        headers['Content-Type'] = 'application/json';
-        const options = {
-            url: 'script/NAVIAM.AUTOSCRIPT.DEPLOY/version',
-            method: MaximoClient.Method.GET,
-            headers: { common: headers }
-        };
-
-        // @ts-ignore
-        const response = await this.client.request(options);
-        if (typeof response.data.version !== 'undefined') {
-            return semver.lt(response.data.version, this.requiredScriptVersion);
-        } else if (typeof response.data.status !== 'undefined' && response.data.status === 'error') {
-            throw new MaximoError(response.data.message);
-        } else {
-            return true;
-        }
+        const status = await this.scriptStatus('NAVIAM.AUTOSCRIPT.LIBRARY');
+        return !status.installed || !status.version || semver.lt(status.version, this.requiredScriptVersion);
     }
 
     async javaVersion() {
-        const headers = new Map();
-        headers['Content-Type'] = 'application/json';
+        const headers = { 'Content-Type': 'application/json' };
         var options = {
             url: '',
             method: MaximoClient.Method.GET,
-            headers: { common: headers }
+            headers
         };
 
         // @ts-ignore
@@ -1344,7 +1190,7 @@ export default class MaximoClient {
             options = {
                 url: 'members/thisserver/jvm',
                 method: MaximoClient.Method.GET,
-                headers: { common: headers }
+                headers
             };
 
             // @ts-ignore
@@ -1376,12 +1222,11 @@ export default class MaximoClient {
         if (typeof this.maxVersion !== 'undefined' && this.maxVersion !== 'unknown' && this.maxVersion !== 'undefined') {
             return this.maxVersion;
         } else {
-            const headers = new Map();
-            headers['Content-Type'] = 'application/json';
+            const headers = { 'Content-Type': 'application/json' };
             const options = {
                 url: '',
                 method: MaximoClient.Method.GET,
-                headers: { common: headers }
+                headers
             };
 
             // @ts-ignore
@@ -1396,14 +1241,13 @@ export default class MaximoClient {
             throw new MaximoError('Maximo client is not connected.');
         }
 
-        const headers = new Map();
-        headers['Content-Type'] = 'application/json';
+        const headers = { 'Content-Type': 'application/json' };
 
         // @ts-ignore
         const found = await this.client.request({
             url: `os/${this.scriptEndpoint}?oslc.select=autoscript&oslc.where=autoscript="${script}"&lean=1`,
             method: MaximoClient.Method.GET,
-            headers: { common: headers }
+            headers
         });
 
         const member = found.data && Array.isArray(found.data.member) && found.data.member.length === 1 ? found.data.member[0] : undefined;
@@ -1412,27 +1256,27 @@ export default class MaximoClient {
             return false;
         }
 
-        headers['x-method-override'] = 'PATCH';
-        headers['patchtype'] = 'MERGE';
-
         Logger.debug(`Deleting script ${script}.`, LOG_SOURCE);
         // @ts-ignore
         await this.client.request({
             url: `os/${this.scriptEndpoint}/${id}`,
             method: MaximoClient.Method.POST,
-            headers: { common: headers },
+            headers: {
+                ...headers,
+                'x-method-override': 'PATCH',
+                patchtype: 'MERGE'
+            },
             data: { _action: 'Delete' }
         });
         return true;
     }
 
     async sharptreeInstalled() {
-        const headers = new Map();
-        headers['Content-Type'] = 'application/json';
+        const headers = { 'Content-Type': 'application/json' };
         const options = {
             url: `os/${this.scriptEndpoint}?oslc.select=autoscript&oslc.where=autoscript="SHARPTREE.AUTOSCRIPT.DEPLOY"`,
             method: MaximoClient.Method.GET,
-            headers: { common: headers }
+            headers
         };
 
         try {
@@ -1460,7 +1304,15 @@ export default class MaximoClient {
 
         Logger.debug(`Starting install/upgrade (bootstrap=${Boolean(bootstrap)}, scriptVersion=${this.currentScriptVersion}).`, LOG_SOURCE);
 
-        let increment = 100 / 14;
+        const installScripts = [
+            ['naviam.autoscript.library.js', 'naviam.autoscript.library', 'Naviam Developer Tools Library'],
+            ['naviam.autoscript.legacy.js', 'naviam.autoscript.legacy', 'Naviam Legacy Script Deployment Compatibility'],
+            ['naviam.autoscript.logging.js', 'naviam.autoscript.logging', 'Naviam Automation Script Log Streaming'],
+            ['naviam.autoscript.dbc.js', 'naviam.autoscript.dbc', 'Naviam DBC Script'],
+            ['naviam.autoscript.debug.js', 'naviam.autoscript.debug', 'Naviam Debug Script']
+        ];
+
+        let increment = 100 / ((bootstrap ? 2 : 1) + installScripts.length + MaximoClient.RETIRED_SCRIPTS.length);
 
         progress.report({ increment: increment });
 
@@ -1482,55 +1334,22 @@ export default class MaximoClient {
             await new Promise((resolve) => setTimeout(resolve, 500));
         }
 
-        let source = this._readResource('naviam.autoscript.store.js');
-        await this._installOrUpdateScript('naviam.autoscript.store', 'Naviam Automation Script Storage Script', source, progress, increment);
-
-        source = this._readResource('naviam.autoscript.extract.js');
-        await this._installOrUpdateScript('naviam.autoscript.extract', 'Naviam Automation Script Extract Script', source, progress, increment);
-
-        source = this._readResource('naviam.autoscript.logging.js');
-        await this._installOrUpdateScript('naviam.autoscript.logging', 'Naviam Automation Script Log Streaming', source, progress, increment);
-
-        // initialize the logging security.
-        if (!(await this._initLogStreamSecurity())) {
-            throw new MaximoError('The log streaming security could not be initialized.');
+        for (const [resourceFile, scriptName, description] of installScripts) {
+            const source = this._readResource(resourceFile);
+            await this._installOrUpdateScript(scriptName, description, source, progress, increment);
+            if (scriptName === 'naviam.autoscript.logging') {
+                if (!(await this._initLogStreamSecurity())) {
+                    throw new MaximoError('The log streaming security could not be initialized.');
+                }
+            }
         }
 
-        source = this._readResource('naviam.autoscript.deploy.js');
-        await this._installOrUpdateScript('naviam.autoscript.deploy', 'Naviam Automation Script Deploy Script', source, progress, increment);
-
-        source = this._readResource('naviam.autoscript.screens.js');
-        await this._installOrUpdateScript('naviam.autoscript.screens', 'Naviam Screens Script', source, progress, increment);
-
-        source = this._readResource('naviam.autoscript.form.js');
-        await this._installOrUpdateScript('naviam.autoscript.form', 'Naviam Inspection Forms Script', source, progress, increment);
-
-        source = this._readResource('naviam.autoscript.library.js');
-        await this._installOrUpdateScript('naviam.autoscript.library', 'Naviam Deployment Library Script', source, progress, increment);
-
-        source = this._readResource('naviam.autoscript.admin.js');
-        await this._installOrUpdateScript('naviam.autoscript.admin', 'Naviam Admin Script', source, progress, increment);
-
-        source = this._readResource('naviam.autoscript.report.js');
-        await this._installOrUpdateScript(
-            'naviam.autoscript.report',
-            'Report Automation Script for Exporting and Importing Reports',
-            source,
-            progress,
-            increment
-        );
-
-        source = this._readResource('naviam.autoscript.objects.js');
-        await this._installOrUpdateScript('naviam.autoscript.objects', 'Naviam Objects Script', source, progress, increment);
-
-        source = this._readResource('naviam.autoscript.dbc.js');
-        await this._installOrUpdateScript('naviam.autoscript.dbc', 'Naviam DBC Script', source, progress, increment);
-
-        source = this._readResource('naviam.autoscript.debug.js');
-        await this._installOrUpdateScript('naviam.autoscript.debug', 'Naviam Debug Script', source, progress, increment);
+        for (const retired of MaximoClient.RETIRED_SCRIPTS) {
+            await this.deleteScriptIfExists(retired);
+            progress.report({ increment: increment });
+        }
 
         Logger.debug('All scripts installed/updated. Running post-install steps.', LOG_SOURCE);
-        await this._fixInspectionFormData();
         progress.report({ increment: 100 });
 
         if (await this.sharptreeInstalled()) {
@@ -1559,12 +1378,10 @@ export default class MaximoClient {
 
         let activeStatus = await this._synonymdomainToExternalDefaultValue('AUTOSCRPHASE', 'Production', 'Active');
         try {
-            const headers = new Map();
-            headers['Content-Type'] = 'application/json';
-
-            if (this._csrfToken) {
-                headers['csrftoken'] = this._csrfToken;
-            }
+            const headers = {
+                'Content-Type': 'application/json',
+                ...(this._csrfToken ? { csrftoken: this._csrfToken } : {})
+            };
 
             // eslint-disable-next-line no-undef
             let source = this._readResource('naviam.autoscript.migrate.js');
@@ -1572,7 +1389,7 @@ export default class MaximoClient {
             let options = {
                 url: `os/${this.scriptEndpoint}?oslc.select=autoscript&oslc.where=autoscript="NAVIAM.AUTOSCRIPT.MIGRATE"`,
                 method: MaximoClient.Method.GET,
-                headers: { common: headers }
+                headers
             };
 
             // @ts-ignore
@@ -1590,11 +1407,10 @@ export default class MaximoClient {
                     scriptlanguage: 'javascript',
                     source: source
                 };
-                headers['x-method-override'] = 'PATCH';
                 options = {
                     url: href,
                     method: MaximoClient.Method.POST,
-                    headers: { common: headers },
+                    headers: { ...headers, 'x-method-override': 'PATCH' },
                     data: deployScript
                 };
             } else {
@@ -1609,7 +1425,7 @@ export default class MaximoClient {
                 options = {
                     url: `os/${this.scriptEndpoint}`,
                     method: MaximoClient.Method.POST,
-                    headers: { common: headers },
+                    headers,
                     data: deployScript
                 };
             }
@@ -1625,7 +1441,7 @@ export default class MaximoClient {
             options = {
                 url: 'script/naviam.autoscript.migrate',
                 method: MaximoClient.Method.POST,
-                headers: { common: headers }
+                headers
             };
 
             // @ts-ignore
@@ -1633,14 +1449,13 @@ export default class MaximoClient {
             return result.data;
         } finally {
             if (refUri) {
-                const headers = new Map();
-                headers['Content-Type'] = 'application/json';
-                if (this._csrfToken) {
-                    headers['csrftoken'] = this._csrfToken;
-                }
+                const headers = {
+                    'Content-Type': 'application/json',
+                    ...(this._csrfToken ? { csrftoken: this._csrfToken } : {})
+                };
                 let options = {
                     url: refUri,
-                    headers: { common: headers },
+                    headers,
                     method: MaximoClient.Method.DELETE
                 };
 
@@ -1651,13 +1466,12 @@ export default class MaximoClient {
     }
 
     async getLoggingServers() {
-        const headers = new Map();
-        headers['Content-Type'] = 'application/json';
+        const headers = { 'Content-Type': 'application/json' };
 
         let options = {
             url: 'script/naviam.autoscript.logging?list=true',
             method: MaximoClient.Method.GET,
-            headers: { common: headers }
+            headers
         };
 
         // @ts-ignore
@@ -1676,9 +1490,10 @@ export default class MaximoClient {
         Logger.debug(`Starting log streaming to ${typeof output === 'function' ? 'a writer' : output} (timeout=${timeout}s, host=${host || 'default'}).`, LOG_SOURCE);
         this._isLogging = true;
 
-        const headers = new Map();
-        headers['Content-Type'] = 'application/json';
-        headers['Accept'] = 'text/event-stream';
+        const headers = {
+            'Content-Type': 'application/json',
+            Accept: 'text/event-stream'
+        };
 
         let options = {
             url: `script/naviam.autoscript.logging?timeout=${timeout}${
@@ -1686,7 +1501,7 @@ export default class MaximoClient {
             }`,
             method: MaximoClient.Method.GET,
             responseType: 'stream',
-            headers: { common: headers }
+            headers
         };
 
         let lkp = undefined;
@@ -1908,13 +1723,12 @@ export default class MaximoClient {
     }
 
     async getAllScriptNames() {
-        const headers = new Map();
-        headers['Content-Type'] = 'application/json';
+        const headers = { 'Content-Type': 'application/json' };
 
         let options = {
             url: `os/${this.scriptEndpoint}?oslc.select=autoscript,description&oslc.pageSize=10`,
             method: MaximoClient.Method.GET,
-            headers: { common: headers }
+            headers
         };
 
         var scriptNames = [];
@@ -1942,289 +1756,89 @@ export default class MaximoClient {
     }
 
     async getAllScreenNames() {
-        const headers = new Map();
-        headers['Content-Type'] = 'application/json';
-
-        let options = {
-            url: 'script/naviam.autoscript.screens',
-            method: MaximoClient.Method.GET,
-            headers: { common: headers }
-        };
-        // @ts-ignore
-        let response = await this.client.request(options);
-
-        if (response.data.status === 'success') {
-            return response.data.screenNames;
-        } else {
-            throw new Error(response.data.message);
-        }
+        return (await this._requestJson('script/naviam.autoscript.library/screens')).screenNames;
     }
 
     async getDebugVersion() {
         Logger.debug('Requesting installed debug driver version information.', LOG_SOURCE);
-        const headers = new Map();
-        headers['Content-Type'] = 'application/json';
-
-        let options = {
-            url: 'script/naviam.autoscript.debug',
-            method: MaximoClient.Method.GET,
-            headers: { common: headers }
-        };
-        // @ts-ignore
-        let response = await this.client.request(options);
-
-        if (response.data.status === 'success') {
-            return response.data;
-        } else {
-            throw new Error(response.data.message);
-        }
+        return await this._requestJson('script/naviam.autoscript.debug');
     }
 
     async loadDebugDriver() {
         Logger.debug('Requesting debug driver activation in the current JVM.', LOG_SOURCE);
-        const headers = new Map();
-        headers['Content-Type'] = 'application/json';
-
-        let options = {
-            url: 'script/naviam.autoscript.debug',
+        return await this._requestJson('script/naviam.autoscript.debug', {
             method: MaximoClient.Method.POST,
-            headers: { common: headers },
             data: { activateOnly: true }
-        };
-
-        // @ts-ignore
-        let response = await this.client.request(options);
-
-        if (response.data.status === 'success') {
-            return response.data;
-        } else {
-            throw new Error(response.data.message);
-        }
+        });
     }
 
     async unloadDebugDriver() {
         Logger.debug('Requesting debug driver deactivation in the current JVM.', LOG_SOURCE);
-        const headers = new Map();
-        headers['Content-Type'] = 'application/json';
-
-        let options = {
-            url: 'script/naviam.autoscript.debug',
+        return await this._requestJson('script/naviam.autoscript.debug', {
             method: MaximoClient.Method.POST,
-            headers: { common: headers },
             data: { deactivate: true }
-        };
-
-        // @ts-ignore
-        let response = await this.client.request(options);
-
-        if (response.data.status === 'success') {
-            return response.data;
-        } else {
-            throw new Error(response.data.message);
-        }
+        });
     }
 
     async installDebugDriver(jarBase64) {
         Logger.debug(`Uploading debug driver jar (${jarBase64.length} base64 chars).`, LOG_SOURCE);
-        const headers = new Map();
-        headers['Content-Type'] = 'application/json';
-
-        let options = {
-            url: 'script/naviam.autoscript.debug',
+        return await this._requestJson('script/naviam.autoscript.debug', {
             method: MaximoClient.Method.POST,
-            headers: { common: headers },
             data: { jar: jarBase64 }
-        };
-
-        // @ts-ignore
-        let response = await this.client.request(options);
-
-        if (response.data.status === 'success') {
-            return response.data;
-        } else {
-            throw new Error(response.data.message);
-        }
+        });
     }
 
     async getFormNames() {
-        const headers = new Map();
-        headers['Content-Type'] = 'application/json';
-
-        let options = {
-            url: 'script/naviam.autoscript.form',
-            method: MaximoClient.Method.GET,
-            headers: { common: headers }
-        };
-        // @ts-ignore
-        let response = await this.client.request(options);
-
-        if (response.data.status === 'success') {
-            return response.data.inspectionForms;
-        } else {
-            throw new Error(response.data.message);
-        }
+        return (await this._requestJson('script/naviam.autoscript.library/forms')).inspectionForms;
     }
 
     async getReportNames() {
-        const headers = new Map();
-        headers['Content-Type'] = 'application/json';
-
-        let options = {
-            url: 'script/naviam.autoscript.report',
-            method: MaximoClient.Method.GET,
-            headers: { common: headers }
-        };
-        // @ts-ignore
-        let response = await this.client.request(options);
-
-        if (response.data.status === 'success') {
-            return response.data.reports;
-        } else {
-            throw new Error(response.data.message);
-        }
+        return (await this._requestJson('script/naviam.autoscript.library/reports')).reports;
     }
 
     async getReport(reportId) {
-        const headers = new Map();
-        headers['Content-Type'] = 'application/json';
-
-        let options = {
-            url: `script/naviam.autoscript.report/${reportId}`,
-            method: MaximoClient.Method.GET,
-            headers: { common: headers }
-        };
-
-        // @ts-ignore
-        let response = await this.client.request(options);
-
-        if (response.data.status === 'success') {
-            return response.data.report;
-        } else {
-            throw new Error(response.data.message);
-        }
+        return (await this._requestJson(`script/naviam.autoscript.library/reports/${reportId}`)).report;
     }
 
     async getObjectList(objectType) {
-        const headers = {};
-        headers['Content-Type'] = 'application/json';
-
-        let options = {
-            url: 'script/naviam.autoscript.objects',
-            method: MaximoClient.Method.GET,
-            params: { type: objectType, action: 'list' },
-            headers: { common: headers }
-        };
-
-        // @ts-ignore
-        let response = await this.client.request(options);
-
-        if (response.data.status === 'success') {
-            return response.data.data;
-        } else {
-            throw new Error(response.data.message);
-        }
+        return (await this._requestJson(`script/naviam.autoscript.library/config/${encodeURIComponent(String(objectType).toLowerCase())}`)).data;
     }
 
     async getDBCObjectList(objectType) {
-        const headers = {};
-        headers['Content-Type'] = 'application/json';
-
-        let options = {
-            url: 'script/naviam.autoscript.dbc',
-            method: MaximoClient.Method.GET,
-            params: { source: objectType, action: 'list' },
-            headers: { common: headers }
-        };
-
-        // @ts-ignore
-        let response = await this.client.request(options);
-
-        if (response.data.status === 'success') {
-            return response.data.data;
-        } else {
-            throw new Error(response.data.message);
-        }
+        return (await this._requestJson('script/naviam.autoscript.dbc', { params: { source: objectType, action: 'list' } })).data;
     }
 
     async getDBCAttributeList(objectName) {
-        const headers = {};
-        headers['Content-Type'] = 'application/json';
-
-        let options = {
-            url: 'script/naviam.autoscript.dbc',
-            method: MaximoClient.Method.GET,
-            params: { source: 'attribute', action: 'list', objectname: objectName },
-            headers: { common: headers }
-        };
-
-        // @ts-ignore
-        let response = await this.client.request(options);
-
-        if (response.data.status === 'success') {
-            return response.data.data;
-        } else {
-            throw new Error(response.data.message);
-        }
+        return (
+            await this._requestJson('script/naviam.autoscript.dbc', {
+                params: { source: 'attribute', action: 'list', objectname: objectName }
+            })
+        ).data;
     }
 
     async getDBCObject(objectType, name, fileName, where, description) {
-        var payload = {
+        const payload = {
             name: name,
-            filename: fileName
+            filename: fileName,
+            ...(where ? { where } : {}),
+            ...(description ? { description } : {}),
+            ...(objectType === 'msg' || objectType === 'attribute' ? { ids: where } : {})
         };
-
-        if (where) {
-            payload.where = where;
-        }
-
-        if (description) {
-            payload.description = description;
-        }
-
-        if (objectType === 'msg' || objectType === 'attribute') {
-            payload.ids = where;
-        }
-
-        const headers = {};
-        headers['Content-Type'] = 'application/json';
-
-        let options = {
-            url: 'script/naviam.autoscript.dbc',
-            method: MaximoClient.Method.POST,
-            params: { source: objectType, action: 'dbc' },
-            headers: { common: headers },
-            data: payload
-        };
-
-        // @ts-ignore
-        let response = await this.client.request(options);
-
-        if (response.data.status === 'success') {
-            return response.data.data;
-        } else {
-            throw new Error(response.data.message);
-        }
+        return (
+            await this._requestJson('script/naviam.autoscript.dbc', {
+                method: MaximoClient.Method.POST,
+                params: { source: objectType, action: 'dbc' },
+                data: payload
+            })
+        ).data;
     }
 
     async getObjectDetail(objectType, id) {
-        const headers = {};
-        headers['Content-Type'] = 'application/json';
-
-        let options = {
-            url: 'script/naviam.autoscript.objects',
-            method: MaximoClient.Method.GET,
-            params: { type: objectType, action: 'detail', id: id },
-            headers: { common: headers }
-        };
-
-        // @ts-ignore
-        let response = await this.client.request(options);
-
-        if (response.data.status === 'success') {
-            return response.data.data;
-        } else {
-            throw new Error(response.data.message);
-        }
+        return (
+            await this._requestJson(
+                `script/naviam.autoscript.library/config/${encodeURIComponent(String(objectType).toLowerCase())}/${encodeURIComponent(String(id))}`
+            )
+        ).data;
     }
 
     // @ts-ignore
@@ -2236,93 +1850,29 @@ export default class MaximoClient {
     async extractScript(script) {}
 
     async getScript(scriptName) {
-        const headers = new Map();
-        headers['Content-Type'] = 'application/json';
-
-        let options = {
-            url: `script/naviam.autoscript.extract/${scriptName}`,
-            method: MaximoClient.Method.GET,
-            headers: { common: headers }
-        };
-
-        // @ts-ignore
-        let response = await this.client.request(options);
-
-        if (response.data.status === 'success') {
-            return response.data;
-        } else {
-            throw new Error(response.data.message);
-        }
+        return await this._requestJson(`script/naviam.autoscript.library/scripts/${encodeURIComponent(scriptName)}`);
     }
 
     async getScreen(screenName) {
-        const headers = new Map();
-        headers['Content-Type'] = 'application/json';
-
-        let options = {
-            url: `script/naviam.autoscript.screens/${screenName}`,
-            method: MaximoClient.Method.GET,
-            headers: { common: headers }
-        };
-
-        // @ts-ignore
-        let response = await this.client.request(options);
-
-        if (response.data.status === 'success') {
-            return response.data;
-        } else {
-            throw new Error(response.data.message);
-        }
+        return await this._requestJson(`script/naviam.autoscript.library/screens/${encodeURIComponent(screenName)}`);
     }
 
     async getForm(formId) {
-        const headers = new Map();
-        headers['Content-Type'] = 'application/json';
-
-        let options = {
-            url: `script/naviam.autoscript.form/${formId}`,
-            method: MaximoClient.Method.GET,
-            headers: { common: headers }
-        };
-
-        // @ts-ignore
-        let response = await this.client.request(options);
-
-        if (response.data.status === 'success') {
-            return response.data.form;
-        } else {
-            throw new Error(response.data.message);
-        }
+        return (await this._requestJson(`script/naviam.autoscript.library/forms/${formId}`)).form;
     }
 
     async _initLogStreamSecurity() {
-        let headers = new Map();
-        headers['Content-Type'] = 'application/json';
+        const headers = { 'Content-Type': 'application/json' };
 
         let options = {
             url: 'script/naviam.autoscript.logging?initialize=true',
             method: MaximoClient.Method.GET,
-            headers: { common: headers }
+            headers
         };
 
         // @ts-ignore
         let response = await this.client.request(options);
         return response.data.status === 'success';
-    }
-
-    async _fixInspectionFormData() {
-        let headers = new Map();
-        headers['Content-Type'] = 'application/json';
-
-        let options = {
-            url: 'script/naviam.autoscript.form?fix=true',
-            method: MaximoClient.Method.POST,
-            headers: { common: headers }
-        };
-
-        // @ts-ignore
-        let response = await this.client.request(options);
-        return response.data.status == true;
     }
 
     async _installOrUpdateScript(script, description, source, progress, increment) {
@@ -2331,12 +1881,10 @@ export default class MaximoClient {
 
         let activeStatus = await this._synonymdomainToExternalDefaultValue('AUTOSCRPHASE', 'Production', 'Active');
 
-        let headers = new Map();
-        headers['Content-Type'] = 'application/json';
-
-        if (this._csrfToken) {
-            headers['csrftoken'] = this._csrfToken;
-        }
+        const headers = {
+            'Content-Type': 'application/json',
+            ...(this._csrfToken ? { csrftoken: this._csrfToken } : {})
+        };
 
         // update if a script uri was found.
         if (scriptURI) {
@@ -2349,12 +1897,10 @@ export default class MaximoClient {
                 source: source
             };
 
-            headers['x-method-override'] = 'PATCH';
-
             let options = {
                 url: scriptURI,
                 method: MaximoClient.Method.POST,
-                headers: { common: headers },
+                headers: { ...headers, 'x-method-override': 'PATCH' },
                 data: deployScript
             };
 
@@ -2381,7 +1927,7 @@ export default class MaximoClient {
             const options = {
                 url: `os/${this.scriptEndpoint}`,
                 method: MaximoClient.Method.POST,
-                headers: { common: headers },
+                headers,
                 data: deployScript
             };
 
@@ -2397,13 +1943,12 @@ export default class MaximoClient {
     }
 
     async _getScriptURI(script) {
-        const headers = new Map();
-        headers['Content-Type'] = 'application/json';
+        const headers = { 'Content-Type': 'application/json' };
 
         let options = {
             url: `os/${this.scriptEndpoint}?oslc.select=autoscript&oslc.where=autoscript="${script}"`,
             method: MaximoClient.Method.GET,
-            headers: { common: headers }
+            headers
         };
 
         // @ts-ignore
@@ -2422,13 +1967,12 @@ export default class MaximoClient {
             throw new MaximoError('Maximo client is not connected.');
         }
 
-        const headers = new Map();
-        headers['Content-Type'] = 'application/json';
+        const headers = { 'Content-Type': 'application/json' };
 
         let options = {
             url: `os/MXAPIDOMAIN?oslc.select=*&oslc.where=domainid="${domain}"`,
             method: MaximoClient.Method.GET,
-            headers: { common: headers }
+            headers
         };
 
         // @ts-ignore
@@ -2452,12 +1996,10 @@ export default class MaximoClient {
 
         let activeStatus = await this._synonymdomainToExternalDefaultValue('AUTOSCRPHASE', 'Production', 'Active');
         try {
-            const headers = new Map();
-            headers['Content-Type'] = 'application/json';
-
-            if (this._csrfToken) {
-                headers['csrftoken'] = this._csrfToken;
-            }
+            const headers = {
+                'Content-Type': 'application/json',
+                ...(this._csrfToken ? { csrftoken: this._csrfToken } : {})
+            };
 
             // eslint-disable-next-line no-undef
             let source = this._readResource('naviam.autoscript.install.js');
@@ -2465,7 +2007,7 @@ export default class MaximoClient {
             let options = {
                 url: `os/${this.scriptEndpoint}?oslc.select=autoscript&oslc.where=autoscript="NAVIAM.AUTOSCRIPT.INSTALL"`,
                 method: MaximoClient.Method.GET,
-                headers: { common: headers }
+                headers
             };
 
             // @ts-ignore
@@ -2486,11 +2028,10 @@ export default class MaximoClient {
                     scriptlanguage: 'javascript',
                     source: source
                 };
-                headers['x-method-override'] = 'PATCH';
                 options = {
                     url: href,
                     method: MaximoClient.Method.POST,
-                    headers: { common: headers },
+                    headers: { ...headers, 'x-method-override': 'PATCH' },
                     data: deployScript
                 };
             } else {
@@ -2505,7 +2046,7 @@ export default class MaximoClient {
                 options = {
                     url: `os/${this.scriptEndpoint}`,
                     method: MaximoClient.Method.POST,
-                    headers: { common: headers },
+                    headers,
                     data: deployScript
                 };
             }
@@ -2524,7 +2065,7 @@ export default class MaximoClient {
             options = {
                 url: 'script/naviam.autoscript.install',
                 method: MaximoClient.Method.POST,
-                headers: { common: headers }
+                headers
             };
 
             Logger.debug('Executing bootstrap install script on Maximo.', LOG_SOURCE);
@@ -2535,14 +2076,13 @@ export default class MaximoClient {
         } finally {
             if (refUri) {
                 Logger.debug(`Cleaning up temporary bootstrap script at ${refUri}.`, LOG_SOURCE);
-                const headers = new Map();
-                headers['Content-Type'] = 'application/json';
-                if (this._csrfToken) {
-                    headers['csrftoken'] = this._csrfToken;
-                }
+                const headers = {
+                    'Content-Type': 'application/json',
+                    ...(this._csrfToken ? { csrftoken: this._csrfToken } : {})
+                };
                 let options = {
                     url: refUri,
-                    headers: { common: headers },
+                    headers,
                     method: MaximoClient.Method.DELETE
                 };
 

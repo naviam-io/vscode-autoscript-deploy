@@ -1,7 +1,22 @@
 /// <reference path="../../globals.d.ts" />
 /// <reference path="../../manage-facade.d.ts" />
 
-import { close, requireKeys, setValue, toExternalSynonymValue, toInternalSynonymValue, updateProgress, valueOrDefault } from '../core/util';
+import {
+    close,
+    currentUserInfo,
+    listRecords,
+    newStringMap,
+    StringMap,
+    recordsByKey,
+    requireKeys,
+    setValue,
+    SummaryItem,
+    toExternalSynonymValue,
+    toInternalSynonymValue,
+    updateProgress,
+    valueOrDefault,
+    withMboById
+} from '../core/util';
 import { applyRetainedValues, hasRetainDeclarations, retainIdentityOf } from '../core/retained-values';
 import { deleteSnapshot, readSnapshot, snapshotKey, writeSnapshot } from '../core/snapshot-store';
 import { captureExistingState } from '../core/capture';
@@ -13,12 +28,241 @@ var MboConstants = Java.type('psdi.mbo.MboConstants');
 /** The Maximo object a domain snapshot is keyed by. */
 export const SNAPSHOT_OBJECT = 'MAXDOMAIN';
 
+export function list(): SummaryItem[] {
+    return listRecords('MAXDOMAIN', ['DOMAINID', 'DOMAINTYPE', 'DESCRIPTION'], 'DOMAINID', function (values: string[]) {
+        return { label: values[0] + ' (' + values[1] + ')', description: values[2] };
+    });
+}
+
+function extractDomainValueConditions(valueMbo: psdi.mbo.MboRemote): Array<Record<string, any>> | undefined {
+    const condSet = valueMbo.getMboSet('MAXDOMVALCOND');
+    let condMbo = condSet.moveFirst();
+    if (condMbo == null) {
+        return undefined;
+    }
+    const conditions: Array<Record<string, any>> = [];
+    while (condMbo != null) {
+        const condValue: Record<string, any> = {
+            conditionNum: condMbo.getString('CONDITIONNUM')
+        };
+        if (!condMbo.isNull('OBJECTNAME')) {
+            condValue.objectName = condMbo.getString('OBJECTNAME');
+        }
+        conditions.push(condValue);
+        condMbo = condSet.moveNext();
+    }
+    return conditions;
+}
+
+function extractTableDomainBase(tableMbo: psdi.mbo.MboRemote): Record<string, any> {
+    const entry: Record<string, any> = {
+        objectName: tableMbo.getString('OBJECTNAME')
+    };
+    if (!tableMbo.isNull('VALIDTNWHERECLAUSE')) {
+        entry.validtnWhereClause = tableMbo.getString('VALIDTNWHERECLAUSE');
+    }
+    if (!tableMbo.isNull('LISTWHERECLAUSE')) {
+        entry.listWhereClause = tableMbo.getString('LISTWHERECLAUSE');
+    }
+    if (!tableMbo.isNull('ERRORRESOURCBUNDLE')) {
+        entry.errorResourceBundle = tableMbo.getString('ERRORRESOURCBUNDLE');
+    }
+    if (!tableMbo.isNull('ERRORACCESSKEY')) {
+        entry.errorAccessKey = tableMbo.getString('ERRORACCESSKEY');
+    }
+    if (!tableMbo.isNull('ORGID')) {
+        entry.orgId = tableMbo.getString('ORGID');
+    }
+    if (!tableMbo.isNull('SITEID')) {
+        entry.siteId = tableMbo.getString('SITEID');
+    }
+    return entry;
+}
+
+export function extract(id: string | number): Record<string, any> | null {
+    return withMboById('MAXDOMAIN', id, function (maxDomain: psdi.mbo.MboRemote): Record<string, any> {
+        const domain: Record<string, any> = {
+            domainId: maxDomain.getString('DOMAINID'),
+            domainType: maxDomain.getString('DOMAINTYPE'),
+            description: maxDomain.getString('DESCRIPTION')
+        };
+
+        if (!maxDomain.isNull('MAXTYPE')) {
+            domain.maxType = maxDomain.getString('MAXTYPE');
+        }
+        if (!maxDomain.isNull('LENGTH')) {
+            domain.length = maxDomain.getInt('LENGTH');
+        }
+        if (!maxDomain.isNull('SCALE')) {
+            domain.scale = maxDomain.getInt('SCALE');
+        }
+
+        switch (toInternalSynonymValue('DOMTYPE', domain.domainType, maxDomain)) {
+            case 'ALN': {
+                domain.alnDomain = [];
+                const alnSet = maxDomain.getMboSet('ALNDOMAINVALUE');
+                let alnMbo = alnSet.moveFirst();
+                while (alnMbo != null) {
+                    const value: Record<string, any> = {
+                        value: alnMbo.getString('VALUE'),
+                        description: alnMbo.getString('DESCRIPTION')
+                    };
+                    if (!alnMbo.isNull('ORGID')) {
+                        value.orgId = alnMbo.getString('ORGID');
+                    }
+                    if (!alnMbo.isNull('SITEID')) {
+                        value.siteId = alnMbo.getString('SITEID');
+                    }
+                    const conds = extractDomainValueConditions(alnMbo);
+                    if (conds) {
+                        value.maxDomValCond = conds;
+                    }
+                    domain.alnDomain.push(value);
+                    alnMbo = alnSet.moveNext();
+                }
+                break;
+            }
+            case 'NUMERIC': {
+                domain.numericDomain = [];
+                const numSet = maxDomain.getMboSet('NUMDOMAINVALUE');
+                let numMbo = numSet.moveFirst();
+                while (numMbo != null) {
+                    const numericValue: Record<string, any> = {
+                        value: numMbo.getString('VALUE'),
+                        description: numMbo.getString('DESCRIPTION')
+                    };
+                    if (!numMbo.isNull('ORGID')) {
+                        numericValue.orgId = numMbo.getString('ORGID');
+                    }
+                    if (!numMbo.isNull('SITEID')) {
+                        numericValue.siteId = numMbo.getString('SITEID');
+                    }
+                    const conds = extractDomainValueConditions(numMbo);
+                    if (conds) {
+                        numericValue.maxDomValCond = conds;
+                    }
+                    domain.numericDomain.push(numericValue);
+                    numMbo = numSet.moveNext();
+                }
+                break;
+            }
+            case 'NUMRANGE': {
+                domain.numRangeDomain = [];
+                const rangeSet = maxDomain.getMboSet('RANGEDOMSEGMENT');
+                let rangeMbo = rangeSet.moveFirst();
+                const rangeFields: Array<[string, string]> = [
+                    ['rangeMinimum', 'RANGEMINIMUM'],
+                    ['rangeMaximum', 'RANGEMAXIMUM'],
+                    ['rangeInterval', 'RANGEINTERVAL']
+                ];
+                while (rangeMbo != null) {
+                    const current = rangeMbo;
+                    const rangeValue: Record<string, any> = {
+                        rangeSegment: current.getString('RANGESEGMENT')
+                    };
+                    rangeFields.forEach(function (pair: [string, string]): void {
+                        if (!current.isNull(pair[1])) {
+                            rangeValue[pair[0]] = current.getDouble(pair[1]);
+                        }
+                    });
+                    if (!current.isNull('ORGID')) {
+                        rangeValue.orgId = current.getString('ORGID');
+                    }
+                    if (!current.isNull('SITEID')) {
+                        rangeValue.siteId = current.getString('SITEID');
+                    }
+                    domain.numRangeDomain.push(rangeValue);
+                    rangeMbo = rangeSet.moveNext();
+                }
+                break;
+            }
+            case 'SYNONYM': {
+                domain.synonymDomain = [];
+                const synSet = maxDomain.getMboSet('SYNONYMDOMAIN');
+                let synMbo = synSet.moveFirst();
+                while (synMbo != null) {
+                    const synonymValue: Record<string, any> = {
+                        value: synMbo.getString('VALUE'),
+                        maxValue: synMbo.getString('MAXVALUE'),
+                        description: synMbo.getString('DESCRIPTION'),
+                        defaults: synMbo.getBoolean('DEFAULTS')
+                    };
+                    if (!synMbo.isNull('ORGID')) {
+                        synonymValue.orgId = synMbo.getString('ORGID');
+                    }
+                    if (!synMbo.isNull('SITEID')) {
+                        synonymValue.siteId = synMbo.getString('SITEID');
+                    }
+                    const conds = extractDomainValueConditions(synMbo);
+                    if (conds) {
+                        synonymValue.maxDomValCond = conds;
+                    }
+                    domain.synonymDomain.push(synonymValue);
+                    synMbo = synSet.moveNext();
+                }
+                break;
+            }
+            case 'MAXTABLE': {
+                domain.tableDomain = [];
+                const tableSet = maxDomain.getMboSet('MAXTABLEDOMAIN');
+                let tableMbo = tableSet.moveFirst();
+                while (tableMbo != null) {
+                    domain.tableDomain.push(extractTableDomainBase(tableMbo));
+                    tableMbo = tableSet.moveNext();
+                }
+                break;
+            }
+            case 'CROSSOVER': {
+                domain.crossoverDomain = [];
+                const crossSet = maxDomain.getMboSet('MAXTABLEDOMAIN');
+                let crossMbo = crossSet.moveFirst();
+                while (crossMbo != null) {
+                    const crossoverValue = extractTableDomainBase(crossMbo);
+                    const fieldsSet = crossMbo.getMboSet('CROSSOVERDOMAIN');
+                    let fieldMbo = fieldsSet.moveFirst();
+                    if (fieldMbo != null) {
+                        crossoverValue.crossoverFields = [];
+                    }
+                    while (fieldMbo != null) {
+                        const field: Record<string, any> = {
+                            sourceField: fieldMbo.getString('SOURCEFIELD'),
+                            destField: fieldMbo.getString('DESTFIELD')
+                        };
+                        if (fieldMbo.getBoolean('COPYEVENIFSRCNULL')) {
+                            field.copyEvenIfSrcNull = true;
+                        }
+                        if (fieldMbo.getBoolean('COPYONLYIFDESTNULL')) {
+                            field.copyOnlyIfDestNull = true;
+                        }
+                        if (!fieldMbo.isNull('SOURCECONDITION')) {
+                            field.sourceCondition = fieldMbo.getString('SOURCECONDITION');
+                        }
+                        if (!fieldMbo.isNull('DESTCONDITION')) {
+                            field.destCondition = fieldMbo.getString('DESTCONDITION');
+                        }
+                        if (!fieldMbo.isNull('SEQUENCE')) {
+                            field.sequence = fieldMbo.getInt('SEQUENCE');
+                        }
+                        crossoverValue.crossoverFields.push(field);
+                        fieldMbo = fieldsSet.moveNext();
+                    }
+                    domain.crossoverDomain.push(crossoverValue);
+                    crossMbo = crossSet.moveNext();
+                }
+                break;
+            }
+        }
+
+        return domain;
+    });
+}
+
 export function process(domain: MaximoDomain): void {
     const maximo: psdi.server.MXServer = MXServer.getMXServer();
     const key = snapshotKey(SNAPSHOT_OBJECT, retainIdentityOf(domain));
     let mboSet: psdi.mbo.MboSetRemote | null = null;
     try {
-        mboSet = maximo.getMboSet('MAXDOMAIN', maximo.getSystemUserInfo());
+        mboSet = maximo.getMboSet('MAXDOMAIN', currentUserInfo());
 
         if (domain._delete) {
             updateProgress('Deleting domain ' + domain.domainId);
@@ -67,7 +311,7 @@ function addOrUpdateDomain(mboSet: psdi.mbo.MboSetRemote, domain: MaximoDomain, 
     mboSet.save();
 }
 
-function findDomain(mboSet: psdi.mbo.MboSetRemote, domainId: string): psdi.mbo.MboRemote {
+function findDomain(mboSet: psdi.mbo.MboSetRemote, domainId: string): psdi.mbo.MboRemote | null {
     setDomainWhere(mboSet, domainId);
     return mboSet.moveFirst();
 }
@@ -76,6 +320,7 @@ function setDomainWhere(mboSet: psdi.mbo.MboSetRemote, domainId: string): void {
     const sqlf = new SqlFormat('domainid = :1');
     sqlf.setObject(1, 'MAXDOMAIN', 'DOMAINID', domainId);
     mboSet.setWhere(sqlf.format());
+    mboSet.reset();
 }
 
 function applyDomain(mbo: psdi.mbo.MboRemote, domain: MaximoDomain): void {
@@ -175,14 +420,29 @@ function applyNumRangeDomain(mbo: psdi.mbo.MboRemote, domain: MaximoDomain): voi
 
 function applySynonymDomain(mbo: psdi.mbo.MboRemote, domain: MaximoDomain): void {
     const synonymDomainSet = mbo.getMboSet('SYNONYMDOMAIN');
+    const declared = newStringMap<MaximoSynonymDomainValue>();
+    const defaultKeys = newStringMap<string>();
+    domain.synonymDomain.forEach(function (value: MaximoSynonymDomainValue): void {
+        const key = synonymKey(value.value, value.maxValue, value.orgId, value.siteId);
+        declared.set(key, value);
+        if (value.defaults) {
+            defaultKeys.set(value.maxValue, key);
+        }
+    });
 
-    deleteNonDefaultSynonyms(domain.domainId);
-    synonymDomainSet.reset();
+    // Rows are matched in memory: reset() on this set would discard the rows added before it.
+    const existing = recordsByKey(synonymDomainSet, function (synonymMbo: psdi.mbo.MboRemote): string {
+        const key = synonymKeyOf(synonymMbo);
+        if (!declared.get(key) && !synonymMbo.getBoolean('DEFAULTS')) {
+            deleteSynonym(synonymMbo);
+        }
+        return key;
+    });
 
     domain.synonymDomain.forEach(function (value: MaximoSynonymDomainValue): void {
-        const synonymMbo = findSynonym(synonymDomainSet, value.value, value.maxValue) || synonymDomainSet.add();
-
-        if (synonymMbo.toBeAdded()) {
+        let synonymMbo = existing.get(synonymKey(value.value, value.maxValue, value.orgId, value.siteId));
+        if (!synonymMbo) {
+            synonymMbo = synonymDomainSet.add();
             setValue(synonymMbo, 'VALUE', value.value);
             setValue(synonymMbo, 'MAXVALUE', value.maxValue);
             setValue(synonymMbo, 'ORGID', value.orgId);
@@ -192,39 +452,27 @@ function applySynonymDomain(mbo: psdi.mbo.MboRemote, domain: MaximoDomain): void
         setValue(synonymMbo, 'DESCRIPTION', value.description);
         setDefaults(synonymMbo, value.defaults);
         replaceSynonymValueConditions(synonymMbo, domain.domainId, value);
-
-        if (value.defaults) {
-            clearOtherSynonymDefaults(synonymDomainSet, value);
-        }
     });
+
+    clearOtherSynonymDefaults(synonymDomainSet, defaultKeys);
 }
 
-function deleteNonDefaultSynonyms(domainId: string): void {
-    const maximo: psdi.server.MXServer = MXServer.getMXServer();
-    let synonymDomainSet: psdi.mbo.MboSetRemote | null = null;
+function synonymKey(value: string, maxValue: string, orgId?: string | null, siteId?: string | null): string {
+    return [value, maxValue, orgId || '', siteId || ''].join('\u0000');
+}
 
+function synonymKeyOf(mbo: psdi.mbo.MboRemote): string {
+    return synonymKey(mbo.getString('VALUE'), mbo.getString('MAXVALUE'), mbo.getString('ORGID'), mbo.getString('SITEID'));
+}
+
+function deleteSynonym(mbo: psdi.mbo.MboRemote): void {
     try {
-        synonymDomainSet = maximo.getMboSet('SYNONYMDOMAIN', maximo.getSystemUserInfo());
-        const sqlf = new SqlFormat('domainid = :1 and defaults = 0');
-        sqlf.setObject(1, 'SYNONYMDOMAIN', 'DOMAINID', domainId);
-        synonymDomainSet.setWhere(sqlf.format());
-
-        let synonymMbo = synonymDomainSet.moveFirst();
-        while (synonymMbo) {
-            try {
-                synonymMbo.getMboSet('MAXDOMVALCOND').deleteAll();
-                synonymMbo.delete();
-            } catch (error) {
-                if (!isCannotDeleteMaxValueError(error)) {
-                    throw error;
-                }
-            }
-            synonymMbo = synonymDomainSet.moveNext();
+        mbo.getMboSet('MAXDOMVALCOND').deleteAll();
+        mbo.delete();
+    } catch (error) {
+        if (!isCannotDeleteMaxValueError(error)) {
+            throw error;
         }
-
-        synonymDomainSet.save();
-    } finally {
-        close(synonymDomainSet);
     }
 }
 
@@ -236,15 +484,6 @@ function isCannotDeleteMaxValueError(error: any): boolean {
         error.getErrorGroup() === 'system' &&
         error.getErrorKey() === 'cannotDeleteMaxvalue'
     );
-}
-
-function findSynonym(mboSet: psdi.mbo.MboSetRemote, value: string, maxValue: string): psdi.mbo.MboRemote {
-    const sqlf = new SqlFormat('value = :1 and maxvalue = :2');
-    sqlf.setObject(1, 'SYNONYMDOMAIN', 'VALUE', value);
-    sqlf.setObject(2, 'SYNONYMDOMAIN', 'MAXVALUE', maxValue);
-    mboSet.setUserWhere(sqlf.format());
-    mboSet.reset();
-    return mboSet.moveFirst();
 }
 
 function setDefaults(mbo: psdi.mbo.MboRemote, defaults: boolean | null): void {
@@ -259,16 +498,13 @@ function replaceSynonymValueConditions(mbo: psdi.mbo.MboRemote, domainId: string
     applyValueConditions(mbo, domainId, value.value, value.maxDomValCond, true);
 }
 
-function clearOtherSynonymDefaults(mboSet: psdi.mbo.MboSetRemote, value: MaximoSynonymDomainValue): void {
-    const sqlf = new SqlFormat('maxvalue = :1 and value != :2');
-    sqlf.setObject(1, 'SYNONYMDOMAIN', 'MAXVALUE', value.maxValue);
-    sqlf.setObject(2, 'SYNONYMDOMAIN', 'VALUE', value.value);
-    mboSet.setUserWhere(sqlf.format());
-    mboSet.reset();
-
+function clearOtherSynonymDefaults(mboSet: psdi.mbo.MboSetRemote, defaultKeys: StringMap<string>): void {
     let synonymMbo = mboSet.moveFirst();
     while (synonymMbo) {
-        setDefaults(synonymMbo, false);
+        const defaultKey = defaultKeys.get(synonymMbo.getString('MAXVALUE'));
+        if (defaultKey && !synonymMbo.toBeDeleted() && synonymKeyOf(synonymMbo) !== defaultKey) {
+            setDefaults(synonymMbo, false);
+        }
         synonymMbo = mboSet.moveNext();
     }
 }

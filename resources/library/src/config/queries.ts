@@ -1,7 +1,18 @@
 /// <reference path="../../globals.d.ts" />
 /// <reference path="../../manage-facade.d.ts" />
 
-import { applyValues, close, requireKeys, setValue, updateProgress, valueOrDefault } from '../core/util';
+import {
+    applyValues,
+    close,
+    currentUserInfo,
+    listRecords,
+    requireKeys,
+    setValue,
+    SummaryItem,
+    updateProgress,
+    valueOrDefault,
+    withMboById
+} from '../core/util';
 import { applyRetainedValues, hasRetainDeclarations, retainIdentityOf } from '../core/retained-values';
 import { deleteSnapshot, readSnapshot, snapshotKey, writeSnapshot } from '../core/snapshot-store';
 import { captureExistingState } from '../core/capture';
@@ -13,12 +24,44 @@ var MboConstants = Java.type('psdi.mbo.MboConstants');
 /** The Maximo object a query snapshot is keyed by. */
 export const SNAPSHOT_OBJECT = 'QUERY';
 
+export function list(): SummaryItem[] {
+    return listRecords('QUERY', ['APP', 'CLAUSENAME', 'DESCRIPTION'], 'APP, CLAUSENAME, OWNER', function (values: string[]) {
+        return { label: values[0] + ': ' + values[1], description: values[2] };
+    });
+}
+
+export function extract(id: string | number): Record<string, any> | null {
+    return withMboById('QUERY', id, function (queryMbo: psdi.mbo.MboRemote): Record<string, any> {
+        const query: Record<string, any> = {
+            app: queryMbo.getString('APP'),
+            clause: queryMbo.getString('CLAUSE'),
+            clauseName: queryMbo.getString('CLAUSENAME'),
+            description: queryMbo.getString('DESCRIPTION'),
+            isPublic: queryMbo.getBoolean('ISPUBLIC'),
+            isUserList: queryMbo.getBoolean('ISUSERLIST'),
+            owner: queryMbo.getString('OWNER')
+        };
+
+        if (!queryMbo.isNull('INTOBJECTNAME')) {
+            query.intObjectName = queryMbo.getString('INTOBJECTNAME');
+        }
+        if (!queryMbo.isNull('NOTES')) {
+            query.notes = queryMbo.getString('NOTES');
+        }
+        if (!queryMbo.isNull('PRIORITY')) {
+            query.priority = queryMbo.getInt('PRIORITY');
+        }
+
+        return query;
+    });
+}
+
 export function process(query: MaximoQuery): void {
     const maximo: psdi.server.MXServer = MXServer.getMXServer();
     const key = snapshotKey(SNAPSHOT_OBJECT, retainIdentityOf(query));
     let mboSet: psdi.mbo.MboSetRemote | null = null;
     try {
-        mboSet = maximo.getMboSet('QUERY', maximo.getSystemUserInfo());
+        mboSet = maximo.getMboSet('QUERY', currentUserInfo());
         const queryName = query.app + ':' + query.clauseName + ':' + query.owner;
 
         if (query._delete) {
@@ -39,10 +82,7 @@ export function process(query: MaximoQuery): void {
 
 function deleteQuery(mboSet: psdi.mbo.MboSetRemote, query: MaximoQuery): void {
     const mbo = findQuery(mboSet, query);
-    if (!mbo) {
-        return;
-    }
-
+    if (!mbo) return;
     mbo.delete();
     mboSet.save();
 }
@@ -72,7 +112,7 @@ function addOrUpdateQuery(mboSet: psdi.mbo.MboSetRemote, query: MaximoQuery, key
     mboSet.save();
 }
 
-function findQuery(mboSet: psdi.mbo.MboSetRemote, query: MaximoQuery): psdi.mbo.MboRemote {
+function findQuery(mboSet: psdi.mbo.MboSetRemote, query: MaximoQuery): psdi.mbo.MboRemote | null {
     const sqlf = new SqlFormat('app = :1 and clausename = :2 and owner = :3');
     sqlf.setObject(1, 'QUERY', 'APP', query.app);
     sqlf.setObject(2, 'QUERY', 'CLAUSENAME', query.clauseName);

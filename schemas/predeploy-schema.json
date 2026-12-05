@@ -3,6 +3,8 @@
     "$id": "https://raw.githubusercontent.com/sharptree/vscode-autoscript-deploy/main/schemas/config.json",
     "type": "object",
     "title": "Naviam Maximo Developer Tools Pre-Deployment File",
+    "deprecated": true,
+    "description": "Deprecated: requires compatibilityMode. Declare Maximo objects in the JSON deploy file under objects instead.",
     "properties": {
         "objects": {
             "type": "array",
@@ -305,6 +307,42 @@
                             "primaryColumn": {
                                 "description": "If a value exists in this field, it indicates that the column is used by business object components when constructing a dynamic where clause to update or delete a row in the database. Values in the Primary column must be sequential, unique, and greater than zero (MAXATTRIBUTECFG.PRIMARYKEYCOLSEQ)",
                                 "type": "integer"
+                            },
+                            "lookupMaps": {
+                                "description": "The lookup maps of the attribute, identified by targetAttribute and sourceObject. Only the lookup maps listed are added, updated or deleted.",
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "_delete": {
+                                            "description": "Flag to indicate that the lookup map should be deleted if it exists from the target system.",
+                                            "type": "boolean",
+                                            "default": false
+                                        },
+                                        "targetAttribute": {
+                                            "description": "The attribute of the object that is populated from the source object (MAXLOOKUPMAP.TARGETATTR)",
+                                            "type": "string"
+                                        },
+                                        "sourceObject": {
+                                            "description": "The object the lookup reads from (MAXLOOKUPMAP.SOURCE)",
+                                            "type": "string"
+                                        },
+                                        "sourceKey": {
+                                            "description": "The attribute of the source object mapped to the target attribute (MAXLOOKUPMAP.SOURCEKEY)",
+                                            "type": "string"
+                                        },
+                                        "sequence": {
+                                            "description": "The sequence of the mapping (MAXLOOKUPMAP.SEQNUM)",
+                                            "type": "integer"
+                                        },
+                                        "allowNull": {
+                                            "description": "When checked, the target attribute may be null (MAXLOOKUPMAP.ALLOWNULL)",
+                                            "type": "boolean",
+                                            "default": true
+                                        }
+                                    },
+                                    "required": ["targetAttribute", "sourceObject"]
+                                }
                             }
                         },
                         "required": ["attribute", "description", "title"]

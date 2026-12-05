@@ -108,6 +108,34 @@ describe('CLI extract command', () => {
         assert.strictEqual(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'), 'not json');
     });
 
+    it('extracts presentation changes from a baseline relative to the directory', async () => {
+        const dir = tempDir();
+        fs.writeFileSync(path.join(dir, 'wotrack.xml'), '<presentation id="wotrack"><page id="p" label="Old"/></presentation>');
+        const client = {
+            getObjectList: async (group) => (group === 'presentations' ? [{ label: 'WOTRACK' }, { label: 'ASSET' }] : []),
+            getScreen: async () => ({ presentation: '<presentation id="wotrack"><page id="p" label="New"/></presentation>' })
+        };
+
+        const { failed } = await run(client, { type: 'presentations', directory: dir, name: ['wotrack'], baseline: 'wotrack.xml' });
+
+        assert.strictEqual(failed, 0);
+        assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(dir, 'presentations.json'), 'utf8')), {
+            presentations: [{ app: 'WOTRACK', changes: [{ modify: { name: 'page', id: 'p' }, set: { label: 'New' } }] }]
+        });
+    });
+
+    it('writes nothing when the screen has no changes from the baseline', async () => {
+        const dir = tempDir();
+        fs.writeFileSync(path.join(dir, 'wotrack.xml'), '<presentation id="wotrack"/>');
+        const client = { getObjectList: async () => [{ label: 'WOTRACK' }], getScreen: async () => ({ presentation: '<presentation id="wotrack"/>' }) };
+
+        const { failed, lines } = await run(client, { type: 'presentations', directory: dir, name: ['WOTRACK'], baseline: 'wotrack.xml' });
+
+        assert.strictEqual(failed, 0);
+        assert.match(lines[0], /^WOTRACK has no presentation changes from /);
+        assert.ok(!fs.existsSync(path.join(dir, 'presentations.json')));
+    });
+
     it('extracts DBC for named objects into the file relative to the directory', async () => {
         const dir = tempDir();
         const requests = [];

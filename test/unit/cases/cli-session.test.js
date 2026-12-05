@@ -3,7 +3,8 @@
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
-import { describeConnectError, openSession } from '../../../cli/lib/session.js';
+import os from 'node:os';
+import { createMaximoConfig, describeConnectError, openSession } from '../../../cli/lib/session.js';
 
 const config = { host: 'h', port: 1, install: true };
 
@@ -67,5 +68,13 @@ describe('CLI session', () => {
 
     it('fails when the install reports an error', async () => {
         await assert.rejects(openSession(client({ installed: false, result: { status: 'error', message: 'no permission' } }), config), /no permission/);
+    });
+
+    it('forwards compatibilityMode into MaximoConfig', () => {
+        assert.strictEqual(createMaximoConfig({ host: 'h', port: 443, ssl: true, timeout: 30 }, os.tmpdir()).compatibilityMode, false);
+        assert.strictEqual(
+            createMaximoConfig({ host: 'h', port: 443, ssl: true, timeout: 30, compatibilityMode: true }, os.tmpdir()).compatibilityMode,
+            true
+        );
     });
 });

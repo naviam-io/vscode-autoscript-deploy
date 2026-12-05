@@ -85,7 +85,7 @@ async function loadSynonymDomains(client, synonymDomains) {
  * assertion fails, so a failing run does not leave state behind for the next one.
  *
  * @param {object} client the MaximoTestClient
- * @param {object} options.fixture fixture file name without the extension
+ * @param {string|object} options.fixture fixture file name without the extension, or the loaded fixture
  * @param {string} options.payloadKey plural key the deploy payload uses for this configuration type
  * @param {string} options.objectType type name the extraction script uses for this configuration type
  * @param {string|string[]} options.identityProperty property, or properties, identifying an object
@@ -98,7 +98,7 @@ async function loadSynonymDomains(client, synonymDomains) {
  * @param {Function} [options.verify] callback (extracted, describe, warnings, infos) for the first object, for assertions the flat expectations cannot express
  */
 async function roundTrip(client, options) {
-    const fixture = loadFixture(options.fixture);
+    const fixture = typeof options.fixture === 'string' ? loadFixture(options.fixture) : options.fixture;
     const items = fixture[options.payloadKey].map((item) => {
         const identity = {};
         [].concat(options.identityProperty).forEach((property) => (identity[property] = item[property]));

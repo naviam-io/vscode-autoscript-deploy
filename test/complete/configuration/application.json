@@ -1,0 +1,26 @@
+{
+    "applications": [
+        {
+            "app": "TESTCOMPLETEAPP",
+            "_retain": ["description", "signatureOptions"],
+            "description": "Complete manifest test application",
+            "mainTbName": "PERSON",
+            "orderBy": "personid",
+            "signatureOptions": [
+                { "optionName": "READ", "description": "Access to the complete manifest test application" },
+                {
+                    "optionName": "TESTCOMPLETE",
+                    "description": "Complete manifest test option",
+                    "flagName": "LISTWARNING",
+                    "conditionalProperties": [
+                        {
+                            "groupName": "MAXADMIN",
+                            "conditions": [{ "conditionNum": "TESTCOMPCOND", "properties": [{ "property": "inputmode", "propertyValue": "readonly" }] }]
+                        }
+                    ]
+                }
+            ],
+            "documentFolders": [{ "docType": "Attachments" }]
+        }
+    ]
+}

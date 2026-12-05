@@ -1,10 +1,89 @@
 /// <reference path="../../globals.d.ts" />
 /// <reference path="../../manage-facade.d.ts" />
 
-import { applyValues, arrayOrEmpty, requireKeys, toExternalSynonymValue, valueOrDefault } from '../core/util';
+import { applyValues, arrayOrEmpty, extractChildren, putExtractedValues, requireKeys, toExternalSynonymValue, valueOrDefault } from '../core/util';
 
 var MboConstants = Java.type('psdi.mbo.MboConstants');
 var SqlFormat = Java.type('psdi.mbo.SqlFormat');
+
+/** Extracts processing rules in localized form, matching what Maximo screens display. */
+export function extractProcessingRules(owner: psdi.mbo.MboRemote, relationship: string, useWith?: string): Record<string, any>[] {
+    let whereClause: string | null = null;
+    if (useWith) {
+        const sqlf = new SqlFormat('usewith = :1');
+        sqlf.setObject(1, 'MAXIFACEPROC', 'USEWITH', useWith);
+        whereClause = sqlf.format();
+    }
+    return extractChildren(owner, relationship, whereClause, 'PROCSEQUENCE', function (ruleMbo: psdi.mbo.MboRemote): Record<string, any> {
+        const rule: Record<string, any> = { procName: ruleMbo.getString('PROCNAME') };
+        putExtractedValues(rule, ruleMbo, [
+            ['action', 'PROCTYPE'],
+            ['objectName', 'OBJECTNAME'],
+            ['hierarchyPath', 'HIERARCHYPATH'],
+            ['description', 'DESCRIPTION'],
+            ['className', 'CLASSNAME'],
+            ['procMessage', 'PROCMESSAGE'],
+            ['enabled', 'ENABLED', 'boolean'],
+            ['applyOnInsert', 'APPLYONINSERT', 'boolean'],
+            ['applyOnUpdate', 'APPLYONUPDATE', 'boolean'],
+            ['applyOnDelete', 'APPLYONDELETE', 'boolean']
+        ]);
+
+        const conditions = extractChildren(ruleMbo, 'MAXIFACECOND', null, 'CONDITION', function (conditionMbo: psdi.mbo.MboRemote): Record<string, any> {
+            const condition: Record<string, any> = { condition: conditionMbo.getInt('CONDITION') };
+            const details = extractChildren(conditionMbo, 'MAXCONDDETAIL', null, 'CONDSEQUENCE', function (detailMbo: psdi.mbo.MboRemote): Record<string, any> {
+                const detail: Record<string, any> = {};
+                putExtractedValues(detail, detailMbo, [
+                    ['condSequence', 'CONDSEQUENCE', 'int'],
+                    ['condType', 'CONDTYPE'],
+                    ['evalType', 'EVALTYPE'],
+                    ['changeType', 'CHANGETYPE'],
+                    ['compareType', 'COMPARETYPE'],
+                    ['columnName', 'COLUMNNAME'],
+                    ['mboName', 'MBONAME'],
+                    ['mboColumnName', 'MBOCOLUMNNAME'],
+                    ['relation', 'RELATION'],
+                    ['value', 'VALUE'],
+                    ['glOrder', 'GLORDER', 'int']
+                ]);
+                return detail;
+            });
+            if (details.length > 0) {
+                condition.details = details;
+            }
+            return condition;
+        });
+        if (conditions.length > 0) {
+            rule.conditions = conditions;
+        }
+
+        const fields = extractChildren(ruleMbo, 'MAXREPLACEPROC', null, 'FIELDNAME', function (fieldMbo: psdi.mbo.MboRemote): Record<string, any> {
+            const field: Record<string, any> = { fieldName: fieldMbo.getString('FIELDNAME') };
+            putExtractedValues(field, fieldMbo, [
+                ['replaceNull', 'REPLACENULL', 'boolean'],
+                ['valueType', 'VALUETYPE'],
+                ['value', 'VALUE'],
+                ['mboName', 'MBONAME'],
+                ['relation', 'RELATION']
+            ]);
+            return field;
+        });
+        if (fields.length > 0) {
+            rule.fields = fields;
+        }
+
+        const columns = extractChildren(ruleMbo, 'MAXPROCCOLS', null, 'FIELDNAME', function (columnMbo: psdi.mbo.MboRemote): Record<string, any> {
+            const column: Record<string, any> = { fieldName: columnMbo.getString('FIELDNAME') };
+            putExtractedValues(column, columnMbo, [['ifaceControl', 'IFACECONTROL']]);
+            return column;
+        });
+        if (columns.length > 0) {
+            rule.columns = columns;
+        }
+
+        return rule;
+    });
+}
 
 export function addProcessingRules(channel: psdi.mbo.MboRemote, useWith: string, rules: MaximoProcessingRule[]): void {
     const ruleSet = channel.getMboSet('MAXIFACEPROC');

@@ -21,6 +21,7 @@ const {
     hasRetainDeclarations,
     applyRetainedValues,
     retainIdentityOf,
+    retainInto,
     MaximoCronTask,
     MaximoCronTaskInstance,
     MaximoCronTaskParam,
@@ -46,7 +47,11 @@ const {
     MaximoEscalationNotification,
     MaximoObject,
     MaximoAttribute,
-    Relationship
+    LookupMap,
+    Relationship,
+    MaximoVariable,
+    MaximoVariableValue,
+    MaximoCondition
 } = loadScriptFunctions(
     'resources/naviam.autoscript.library.js',
     [
@@ -54,12 +59,10 @@ const {
         'applyRetainedValues',
         'retainIdentityOf',
         'retainInto',
-        'retainIsMarker',
         'retainIsCollection',
         'retainKeysOf',
-        'retainSameKeyValue',
-        'retainSameRow',
-        'retainFindRow',
+        'retainKeyOf',
+        'retainIndexRows',
         'retainCollectionNames',
         'MaximoCronTask',
         'MaximoCronTaskInstance',
@@ -86,9 +89,14 @@ const {
         'MaximoEscalationNotification',
         'MaximoObject',
         'MaximoAttribute',
+        'LookupMap',
         'Relationship',
         'Index',
         'Column',
+        'MaximoVariable',
+        'MaximoVariableValue',
+        'normalizeScope',
+        'MaximoCondition',
         'upperCaseKey',
         'arrayOrEmpty',
         'booleanOrDefault',
@@ -184,6 +192,34 @@ describe('applyRetainedValues scalars', () => {
 });
 
 describe('applyRetainedValues nested rows', () => {
+    it('indexes natural-key lookups instead of comparing every row pair', () => {
+        const rowCount = 50;
+        let keyReads = 0;
+
+        function IndexedRow(key) {
+            Object.defineProperty(this, 'key', {
+                enumerable: true,
+                get: function () {
+                    keyReads++;
+                    return key;
+                }
+            });
+            this._retain = [];
+        }
+        IndexedRow._keys = ['key'];
+
+        const targetRows = [];
+        const snapshotRows = [];
+        for (let index = 0; index < rowCount; index++) {
+            targetRows.push(new IndexedRow(index));
+            snapshotRows.unshift(new IndexedRow(index));
+        }
+
+        retainInto({ child: targetRows, _retain: ['child'] }, { child: snapshotRows });
+
+        assert.ok(keyReads < rowCount * 8, 'expected linear key reads, got ' + keyReads);
+    });
+
     it('matches a nested row on its composite key before copying anything into it', () => {
         const target = new Parent({
             name: 'P',
@@ -209,6 +245,32 @@ describe('applyRetainedValues nested rows', () => {
         const target = new Parent({ name: 'P', child: [{ app: 'PO', owner: 'ALICE', description: 'shipped', _retain: ['description'] }] });
         const result = applyRetainedValues(target, { name: 'P', child: [{ app: 'PO', owner: 'BOB', description: 'bob edited' }] });
         assert.strictEqual(result.child[0].description, 'shipped');
+    });
+
+    it('does not confuse composite string keys with the same concatenated text', () => {
+        const target = new Parent({ name: 'P', child: [{ app: 'a', owner: 'bc', description: 'shipped', _retain: ['description'] }] });
+        const result = applyRetainedValues(target, {
+            name: 'P',
+            child: [
+                { app: 'ab', owner: 'c', description: 'wrong row' },
+                { app: 'a', owner: 'bc', description: 'customer edited' }
+            ]
+        });
+
+        assert.strictEqual(result.child[0].description, 'customer edited');
+    });
+
+    it('uses the first matching snapshot row when a natural key is duplicated', () => {
+        const target = new Parent({ name: 'P', child: [{ app: 'PO', owner: 'ALICE', description: 'shipped', _retain: ['description'] }] });
+        const result = applyRetainedValues(target, {
+            name: 'P',
+            child: [
+                { app: 'PO', owner: 'ALICE', description: 'first' },
+                { app: 'PO', owner: 'ALICE', description: 'second' }
+            ]
+        });
+
+        assert.strictEqual(result.child[0].description, 'first');
     });
 
     it('matches a blank key part whether either side holds it as null, undefined or empty, because Maximo stores all three as null', () => {
@@ -729,6 +791,80 @@ describe('property model meets the adopter contract', () => {
     });
 });
 
+describe('variable model meets the adopter contract', () => {
+    const shipped = {
+        varName: 'EXAMPLE',
+        varType: 'SITE',
+        description: 'Release 2',
+        values: [{ siteId: 'BEDFORD', varValue: 'release 2', _retain: ['varValue'] }]
+    };
+    const snapshot = new MaximoVariable({
+        varName: 'EXAMPLE',
+        varType: 'SITE',
+        description: 'Customer description',
+        values: [
+            { siteId: 'BEDFORD', varValue: 'customer value' },
+            { siteId: 'NASHUA', varType: null, varValue: 'customer site' }
+        ]
+    });
+
+    it('declares the natural keys the variable and its values are looked up by', () => {
+        assert.deepStrictEqual(MaximoVariable._keys, ['varName']);
+        assert.deepStrictEqual(MaximoVariableValue._keys, ['orgId', 'siteId']);
+    });
+
+    it('keeps the retained values of the existing variable and its values, and ships everything else', () => {
+        const merged = applyRetainedValues(new MaximoVariable(Object.assign({}, shipped, { _retain: ['description'] })), snapshot);
+
+        assert.strictEqual(merged.description, 'Customer description');
+        assert.deepStrictEqual(
+            merged.values.map((value) => [value.siteId, value.varValue]),
+            [['BEDFORD', 'customer value']]
+        );
+    });
+
+    it('keeps a value the customer added only when the variable retains values, with its own varType', () => {
+        const merged = applyRetainedValues(new MaximoVariable(Object.assign({}, shipped, { _retain: ['values'] })), snapshot);
+
+        assert.deepStrictEqual(
+            merged.values.map((value) => [value.siteId, value.varType]),
+            [
+                ['BEDFORD', undefined],
+                ['NASHUA', null]
+            ]
+        );
+        assert.ok(merged.values.every((value) => value instanceof MaximoVariableValue));
+    });
+
+    it('round trips one of its own instances unchanged, which is what lets the engine rebuild the tree', () => {
+        const once = new MaximoVariable(shipped);
+        assert.deepStrictEqual(new MaximoVariable(once), once);
+    });
+});
+
+describe('condition model meets the adopter contract', () => {
+    const shipped = { conditionNum: 'EXAMPLE', description: 'Release 2', expression: 'release = 2', noCaching: true };
+    const snapshot = new MaximoCondition({ conditionNum: 'EXAMPLE', type: 'EXPRESSION', description: 'Customer description', expression: 'customer = 1' });
+
+    it('declares the natural key the condition is looked up by', () => {
+        assert.deepStrictEqual(MaximoCondition._keys, ['conditionNum']);
+    });
+
+    it('keeps the retained values of the existing condition, an empty noCaching included, and ships everything else', () => {
+        const merged = applyRetainedValues(new MaximoCondition(Object.assign({}, shipped, { _retain: ['description', 'noCaching'] })), snapshot);
+
+        assert.strictEqual(merged.description, 'Customer description');
+        assert.strictEqual(merged.noCaching, null);
+        assert.strictEqual(merged.expression, 'release = 2');
+        assert.strictEqual(merged.type, '!EXPRESSION!');
+    });
+
+    it('round trips one of its own instances unchanged, which is what lets the engine rebuild the tree', () => {
+        const once = new MaximoCondition(shipped);
+        assert.deepStrictEqual(new MaximoCondition(once), once);
+    });
+});
+
 /*
  * A logger has no child rows: a child logger is a record of its own, so it carries its own _retain.
  * LOGGER repeats across parents and even across roots, so the identity is everything the payload
@@ -1116,17 +1252,22 @@ describe('object model meets the adopter contract', () => {
         assert.deepStrictEqual(MaximoObject._keys, ['object']);
         assert.deepStrictEqual(MaximoAttribute._keys, ['attribute']);
         assert.deepStrictEqual(Relationship._keys, ['relationship']);
+        assert.deepStrictEqual(LookupMap._keys, ['targetAttribute', 'sourceObject']);
     });
 
     it('upper cases the names, as Maximo stores them, so a lower case payload has the same identity', () => {
         const object = new MaximoObject({
             object: 'exampleObj',
-            attributes: [{ attribute: 'note' }],
+            attributes: [{ attribute: 'note', lookupMaps: [{ targetAttribute: 'note', sourceObject: 'workOrder' }] }],
             relationships: [{ relationship: 'exampleWo', child: 'WORKORDER' }]
         });
 
         assert.strictEqual(retainIdentityOf(object), 'EXAMPLEOBJ');
         assert.strictEqual(object.attributes[0].attribute, 'NOTE');
+        assert.deepStrictEqual(
+            [object.attributes[0].lookupMaps[0].targetAttribute, object.attributes[0].lookupMaps[0].sourceObject],
+            ['NOTE', 'WORKORDER']
+        );
         assert.strictEqual(object.relationships[0].relationship, 'EXAMPLEWO');
     });
 
@@ -1185,6 +1326,25 @@ describe('object model meets the adopter contract', () => {
         );
     });
 
+    it('keeps the retained values of an existing lookup map, matched by target attribute and source object', () => {
+        const lookupMap = { targetAttribute: 'NOTE', sourceObject: 'WORKORDER', sourceKey: 'DESCRIPTION', sequence: 1 };
+        const payload = new MaximoObject(
+            Object.assign({}, shipped, {
+                attributes: [
+                    Object.assign({}, shipped.attributes[1], {
+                        lookupMaps: [Object.assign({}, lookupMap, { targetAttribute: 'note', sourceKey: 'WONUM', sequence: 2, _retain: ['sourceKey'] })]
+                    })
+                ]
+            })
+        );
+        const snapshot = new MaximoObject(Object.assign({}, shipped, { attributes: [Object.assign({}, shipped.attributes[1], { lookupMaps: [lookupMap] })] }));
+
+        const merged = applyRetainedValues(payload, snapshot).attributes[0].lookupMaps[0];
+
+        assert.ok(merged instanceof LookupMap);
+        assert.deepStrictEqual([merged.sourceKey, merged.sequence], ['DESCRIPTION', 2]);
+    });
+
     it('round trips one of its own instances unchanged, which is what lets the engine rebuild the tree', () => {
         const once = new MaximoObject(
             Object.assign({}, shipped, {
@@ -1198,18 +1358,17 @@ describe('object model meets the adopter contract', () => {
 });
 
 describe('integration object models meet the adopter contract', () => {
+    const warnings = [];
     const io = loadScriptFunctions(
         'resources/naviam.autoscript.library.js',
         [
             'applyRetainedValues',
             'retainIdentityOf',
             'retainInto',
-            'retainIsMarker',
             'retainIsCollection',
             'retainKeysOf',
-            'retainSameKeyValue',
-            'retainSameRow',
-            'retainFindRow',
+            'retainKeyOf',
+            'retainIndexRows',
             'retainCollectionNames',
             'applyDefaultTemplateOwner',
             'sortDetails',
@@ -1225,7 +1384,7 @@ describe('integration object models meet the adopter contract', () => {
             'MaximoQueryTemplateAttribute',
             'validateIntegrationObjectInput',
             'validateIntegrationObjectDetails',
-            'validateSignatureOptions',
+            'signatureOptionsOf',
             'validateOSLCActions',
             'validateOSLCQueries',
             'validateQueryTemplates',
@@ -1237,7 +1396,7 @@ describe('integration object models meet the adopter contract', () => {
             'requireKeys',
             'rejectDuplicates'
         ],
-        {}
+        { updateWarning: (message) => warnings.push(message) }
     );
     const { MaximoIntegrationObject, MaximoIntegrationObjectDetail, MaximoQueryTemplate, applyRetainedValues, applyDefaultTemplateOwner } = io;
 
@@ -1249,7 +1408,7 @@ describe('integration object models meet the adopter contract', () => {
             { objectName: 'ASSET', maxIntObjCols: [{ name: 'DESCRIPTION', intObjFldType: 'EXCL' }] },
             { objectName: 'ASSETMETER', parentObjName: 'ASSET', relation: 'ASSETMETER' }
         ],
-        sigOption: [{ optionName: 'EXAMPLEOPT', description: 'Shipped option' }],
+        signatureOptions: [{ optionName: 'EXAMPLEOPT', description: 'Shipped option' }],
         osOSLCAction: [{ name: 'EXAMPLEACTION', implType: 'script', scriptName: 'EXAMPLE.SCRIPT', optionName: 'EXAMPLEOPT' }],
         oslcQuery: [{ queryType: 'osclause', clauseName: 'example', description: 'Shipped query', clause: "status = 'OPERATING'" }],
         queryTemplate: [{ templateName: 'EXAMPLETPL', description: 'Shipped template', queryTemplateAttr: [{ selectAttrName: 'assetnum' }] }]
@@ -1280,6 +1439,16 @@ describe('integration object models meet the adopter contract', () => {
         assert.strictEqual(io.retainIdentityOf(build()), 'EXAMPLEIO');
     });
 
+    it('accepts the deprecated sigOption with a warning, and rejects it next to signatureOptions', () => {
+        const options = shipped.signatureOptions;
+        const deprecated = build({ signatureOptions: undefined, sigOption: options, _retain: ['sigOption'] });
+
+        assert.deepStrictEqual(deprecated.signatureOptions, build().signatureOptions);
+        assert.deepStrictEqual(deprecated._retain, ['signatureOptions']);
+        assert.match(warnings.pop(), /deprecated sigOption/);
+        assert.throws(() => build({ sigOption: options }), /declares both signatureOptions and the deprecated sigOption/);
+    });
+
     it('leaves a template without an owner unowned, so the deployment does not write one', () => {
         assert.strictEqual(build().queryTemplate[0].owner, null);
         assert.strictEqual(build({ queryTemplate: [{ templateName: 'EXAMPLETPL', owner: '' }] }).queryTemplate[0].owner, null);
@@ -1293,13 +1462,13 @@ describe('integration object models meet the adopter contract', () => {
                 { objectName: 'ASSET', excludeByDefault: false, _retain: ['excludeByDefault'] },
                 { objectName: 'ASSETMETER', parentObjName: 'ASSET', relation: 'ASSETMETER' }
             ],
-            sigOption: [{ optionName: 'EXAMPLEOPT', description: 'Release 2 option', _retain: ['description'] }],
+            signatureOptions: [{ optionName: 'EXAMPLEOPT', description: 'Release 2 option', _retain: ['description'] }],
             oslcQuery: [{ queryType: 'osclause', clauseName: 'example', clause: "status = 'ACTIVE'", _retain: ['clause'] }]
         });
         const snapshot = build({
             restrictWhere: "siteid = 'BEDFORD'",
             maxIntObjDetail: [{ objectName: 'ASSET', excludeByDefault: true }, shipped.maxIntObjDetail[1]],
-            sigOption: [{ optionName: 'EXAMPLEOPT', description: 'Customer option' }]
+            signatureOptions: [{ optionName: 'EXAMPLEOPT', description: 'Customer option' }]
         });
 
         const merged = applyRetainedValues(payload, snapshot);
@@ -1307,7 +1476,7 @@ describe('integration object models meet the adopter contract', () => {
         assert.strictEqual(merged.description, 'Release 2');
         assert.strictEqual(merged.restrictWhere, "siteid = 'BEDFORD'");
         assert.strictEqual(merged.maxIntObjDetail[0].excludeByDefault, true);
-        assert.strictEqual(merged.sigOption[0].description, 'Customer option');
+        assert.strictEqual(merged.signatureOptions[0].description, 'Customer option');
         assert.strictEqual(merged.oslcQuery[0].clause, "status = 'OPERATING'");
         assert.ok(merged instanceof MaximoIntegrationObject);
     });
@@ -1385,13 +1554,13 @@ describe('integration object models meet the adopter contract', () => {
 
     it('rejects a retained action whose signature option is not kept', () => {
         const snapshot = build({
-            sigOption: shipped.sigOption.concat([{ optionName: 'CUSTOMEROPT' }]),
+            signatureOptions: shipped.signatureOptions.concat([{ optionName: 'CUSTOMEROPT' }]),
             osOSLCAction: shipped.osOSLCAction.concat([{ name: 'CUSTOMERACTION', implType: 'script', scriptName: 'EXAMPLE.SCRIPT', optionName: 'CUSTOMEROPT' }])
         });
 
         assert.throws(() => applyRetainedValues(build({ _retain: ['osOSLCAction'] }), snapshot), /CUSTOMERACTION requires the signature option CUSTOMEROPT/);
         assert.deepStrictEqual(
-            applyRetainedValues(build({ _retain: ['osOSLCAction', 'sigOption'] }), snapshot).osOSLCAction.map((action) => action.name),
+            applyRetainedValues(build({ _retain: ['osOSLCAction', 'signatureOptions'] }), snapshot).osOSLCAction.map((action) => action.name),
             ['EXAMPLEACTION', 'CUSTOMERACTION']
         );
     });
@@ -1482,12 +1651,10 @@ describe('publish channel models meet the adopter contract', () => {
             'applyRetainedValues',
             'retainIdentityOf',
             'retainInto',
-            'retainIsMarker',
             'retainIsCollection',
             'retainKeysOf',
-            'retainSameKeyValue',
-            'retainSameRow',
-            'retainFindRow',
+            'retainKeyOf',
+            'retainIndexRows',
             'retainCollectionNames',
             'MaximoPublishChannel',
             'MaximoIntegrationControl',
@@ -1508,7 +1675,7 @@ describe('publish channel models meet the adopter contract', () => {
             'MaximoQueryTemplateAttribute',
             'validateIntegrationObjectInput',
             'validateIntegrationObjectDetails',
-            'validateSignatureOptions',
+            'signatureOptionsOf',
             'validateOSLCActions',
             'validateOSLCQueries',
             'validateQueryTemplates',
@@ -1739,12 +1906,10 @@ describe('enterprise service models meet the adopter contract', () => {
             'applyRetainedValues',
             'retainIdentityOf',
             'retainInto',
-            'retainIsMarker',
             'retainIsCollection',
             'retainKeysOf',
-            'retainSameKeyValue',
-            'retainSameRow',
-            'retainFindRow',
+            'retainKeyOf',
+            'retainIndexRows',
             'retainCollectionNames',
             'MaximoEnterpriseService',
             'MaximoIntegrationControl',
@@ -1767,7 +1932,7 @@ describe('enterprise service models meet the adopter contract', () => {
             'MaximoQueryTemplateAttribute',
             'validateIntegrationObjectInput',
             'validateIntegrationObjectDetails',
-            'validateSignatureOptions',
+            'signatureOptionsOf',
             'validateOSLCActions',
             'validateOSLCQueries',
             'validateQueryTemplates',
@@ -1963,12 +2128,10 @@ describe('external system models meet the adopter contract', () => {
             'applyRetainedValues',
             'retainIdentityOf',
             'retainInto',
-            'retainIsMarker',
             'retainIsCollection',
             'retainKeysOf',
-            'retainSameKeyValue',
-            'retainSameRow',
-            'retainFindRow',
+            'retainKeyOf',
+            'retainIndexRows',
             'retainCollectionNames',
             'MaximoExternalSystem',
             'MaximoExternalSystemPublishChannel',
@@ -2001,7 +2164,7 @@ describe('external system models meet the adopter contract', () => {
             'MaximoQueryTemplateAttribute',
             'validateIntegrationObjectInput',
             'validateIntegrationObjectDetails',
-            'validateSignatureOptions',
+            'signatureOptionsOf',
             'validateOSLCActions',
             'validateOSLCQueries',
             'validateQueryTemplates',
@@ -2147,3 +2310,114 @@ describe('external system models meet the adopter contract', () => {
     });
 });
 
+
+describe('application models meet the adopter contract', () => {
+    const app = loadScriptFunctions(
+        'resources/naviam.autoscript.library.js',
+        [
+            'applyRetainedValues',
+            'retainIdentityOf',
+            'retainInto',
+            'retainIsCollection',
+            'retainKeysOf',
+            'retainKeyOf',
+            'retainIndexRows',
+            'retainCollectionNames',
+            'MaximoApplication',
+            'MaximoDocumentFolder',
+            'MaximoSignatureOption',
+            'MaximoApplicationSignatureOption',
+            'MaximoConditionalPropertyGroup',
+            'MaximoConditionalPropertyCondition',
+            'MaximoConditionalPropertyValue',
+            'arrayOrEmpty',
+            'isMissing',
+            'booleanOrDefault',
+            'valueOrDefault',
+            'requireKeys',
+            'rejectDuplicates'
+        ],
+        {}
+    );
+    const { MaximoApplication, applyRetainedValues } = app;
+
+    const shipped = {
+        app: 'EXAMPLEAPP',
+        description: 'Release 1',
+        signatureOptions: [{ optionName: 'READ' }, { optionName: 'EXAMPLEOPT', description: 'Shipped option', flagName: 'WFACTION' }],
+        documentFolders: [{ docType: 'Attachments' }]
+    };
+
+    function build(overrides) {
+        return new MaximoApplication(JSON.parse(JSON.stringify(Object.assign({}, shipped, overrides || {}))));
+    }
+
+    it('declares the natural keys agreed with the Maximo unique indexes', () => {
+        assert.deepStrictEqual(MaximoApplication._keys, ['app']);
+        assert.deepStrictEqual(app.MaximoSignatureOption._keys, ['optionName']);
+        assert.deepStrictEqual(app.MaximoDocumentFolder._keys, ['docType']);
+    });
+
+    it('leaves skipNavigation and isMobile unset when they are omitted', () => {
+        assert.strictEqual(build().skipNavigation, undefined);
+        assert.strictEqual(build().isMobile, null);
+        assert.strictEqual(build({ skipNavigation: true }).skipNavigation, true);
+    });
+
+    it('rejects an object structure application, which belongs to integrationObjects, unless it is deleted', () => {
+        assert.throws(() => build({ appType: 'OS' }), /declare its signature options under integrationObjects/);
+        assert.strictEqual(build({ appType: 'OS', _delete: true })._delete, true);
+    });
+
+    it('rejects duplicate signature options and document folders', () => {
+        assert.throws(() => build({ signatureOptions: [{ optionName: 'READ' }, { optionName: 'READ' }] }), /READ/);
+        assert.throws(() => build({ documentFolders: [{ docType: 'Attachments' }, { docType: 'Attachments' }] }), /Attachments/);
+    });
+
+    it('keeps the options and folders the customer added when they are retained', () => {
+        const snapshot = build({
+            signatureOptions: shipped.signatureOptions.concat([{ optionName: 'CUSTOMEROPT' }]),
+            documentFolders: shipped.documentFolders.concat([{ docType: 'Customer' }])
+        });
+
+        const merged = applyRetainedValues(build({ _retain: ['signatureOptions', 'documentFolders'] }), snapshot);
+
+        assert.deepStrictEqual(merged.signatureOptions.map((option) => option.optionName), ['READ', 'EXAMPLEOPT', 'CUSTOMEROPT']);
+        assert.deepStrictEqual(merged.documentFolders.map((folder) => folder.docType), ['Attachments', 'Customer']);
+        assert.ok(merged instanceof MaximoApplication);
+    });
+
+    it('declares the natural keys of conditional properties, a property being keyed by its condition result too', () => {
+        assert.deepStrictEqual(app.MaximoApplicationSignatureOption._keys, ['optionName']);
+        assert.deepStrictEqual(app.MaximoConditionalPropertyGroup._keys, ['groupName']);
+        assert.deepStrictEqual(app.MaximoConditionalPropertyCondition._keys, ['conditionNum']);
+        assert.deepStrictEqual(app.MaximoConditionalPropertyValue._keys, ['conditionResult', 'property']);
+    });
+
+    it('defaults reevaluate and conditionResult to true and rejects duplicate groups, conditions and properties', () => {
+        const option = (conditionalProperties) => build({ signatureOptions: [{ optionName: 'EXAMPLEOPT', conditionalProperties }] });
+        const condition = option([{ groupName: 'GROUP', conditions: [{ conditionNum: 'COND', properties: [{ property: 'inputmode' }] }] }]).signatureOptions[0]
+            .conditionalProperties[0].conditions[0];
+        assert.strictEqual(condition.reevaluate, true);
+        assert.strictEqual(condition.properties[0].conditionResult, true);
+
+        assert.doesNotThrow(() =>
+            option([{ groupName: 'GROUP', conditions: [{ conditionNum: 'COND', properties: [{ property: 'inputmode' }, { property: 'inputmode', conditionResult: false }] }] }])
+        );
+        assert.throws(() => option([{ groupName: 'GROUP' }, { groupName: 'GROUP' }]), /GROUP/);
+        assert.throws(() => option([{ groupName: 'GROUP', conditions: [{ conditionNum: 'COND' }, { conditionNum: 'COND' }] }]), /COND/);
+        assert.throws(() => option([{ groupName: 'GROUP', conditions: [{ conditionNum: 'COND', properties: [{ property: 'inputmode' }, { property: 'inputmode' }] }] }]), /inputmode/);
+    });
+
+    it('keeps the conditional properties the customer added when they are retained', () => {
+        const group = (groupName) => ({ groupName, conditions: [{ conditionNum: 'COND' }] });
+        const snapshot = build({ signatureOptions: [{ optionName: 'EXAMPLEOPT', conditionalProperties: [group('SHIPPED'), group('CUSTOMER')] }] });
+
+        const merged = applyRetainedValues(
+            build({ signatureOptions: [{ optionName: 'EXAMPLEOPT', conditionalProperties: [group('SHIPPED')], _retain: ['conditionalProperties'] }] }),
+            snapshot
+        );
+
+        assert.deepStrictEqual(merged.signatureOptions[0].conditionalProperties.map((g) => g.groupName), ['SHIPPED', 'CUSTOMER']);
+    });
+});

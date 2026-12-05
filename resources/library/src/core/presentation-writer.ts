@@ -1,7 +1,7 @@
 /// <reference path="../../globals.d.ts" />
 /// <reference path="../../manage-facade.d.ts" />
 
-import { close } from './util';
+import { close, currentUserInfo } from './util';
 
 /** A presentation ready to write: the XML to store and the parser's label map, keyed by IdProperty, for MAXLABELS. */
 export interface PreparedPresentation {
@@ -17,7 +17,7 @@ export function readPresentationXml(app: string): string {
     const maximo = MXServer.getMXServer();
     let presentationSet: any = null;
     try {
-        presentationSet = maximo.getMboSet('MAXPRESENTATION', maximo.getSystemUserInfo());
+        presentationSet = maximo.getMboSet('MAXPRESENTATION', currentUserInfo());
         const sqlf = new SqlFormat('app = :1');
         sqlf.setObject(1, 'MAXPRESENTATION', 'APP', app);
         presentationSet.setWhere(sqlf.format());
@@ -39,7 +39,7 @@ export function findMissingSigoptions(app: string, names: string[]): string[] {
     const missing: string[] = [];
     let sigoptionSet: any = null;
     try {
-        sigoptionSet = maximo.getMboSet('SIGOPTION', maximo.getSystemUserInfo());
+        sigoptionSet = maximo.getMboSet('SIGOPTION', currentUserInfo());
         names.forEach(function (name: string): void {
             const optionName = name.toUpperCase();
             if (missing.indexOf(optionName) >= 0) {
@@ -85,15 +85,11 @@ export function writePresentation(prepared: PreparedPresentation): void {
     const maximo = MXServer.getMXServer();
     let presentationSet: any = null;
     try {
-        presentationSet = maximo.getMboSet('MAXPRESENTATION', maximo.getSystemUserInfo());
+        presentationSet = maximo.getMboSet('MAXPRESENTATION', currentUserInfo());
         const sqlf = new SqlFormat('app = :1');
         sqlf.setObject(1, 'MAXPRESENTATION', 'APP', prepared.app);
         presentationSet.setWhere(sqlf.format());
-        const presentation = presentationSet.moveFirst();
-        if (!presentation) {
-            const MXApplicationException = Java.type('psdi.util.MXApplicationException');
-            throw new MXApplicationException('designer', 'noapp', Java.to([prepared.app.toUpperCase()], 'java.lang.String[]'));
-        }
+        const presentation = presentationSet.moveFirst() || addPresentation(presentationSet, prepared.app);
         presentation.setValue('PRESENTATION', prepared.xml);
         presentationSet.save();
     } finally {
@@ -103,6 +99,29 @@ export function writePresentation(prepared: PreparedPresentation): void {
     if (prepared.labels !== null) {
         syncPresentationLabels(prepared.labelApp, prepared.labels);
     }
+}
+
+/** An application created by the applications configuration type has no presentation until its first one is deployed. */
+function addPresentation(presentationSet: any, app: string): any {
+    const maximo = Java.type('psdi.server.MXServer').getMXServer();
+    const SqlFormat = Java.type('psdi.mbo.SqlFormat');
+    const MboConstants = Java.type('psdi.mbo.MboConstants');
+    let appSet: any = null;
+    try {
+        appSet = maximo.getMboSet('MAXAPPS', currentUserInfo());
+        const sqlf = new SqlFormat('app = :1');
+        sqlf.setObject(1, 'MAXAPPS', 'APP', app);
+        appSet.setWhere(sqlf.format());
+        if (appSet.isEmpty()) {
+            const MXApplicationException = Java.type('psdi.util.MXApplicationException');
+            throw new MXApplicationException('designer', 'noapp', Java.to([app.toUpperCase()], 'java.lang.String[]'));
+        }
+    } finally {
+        close(appSet);
+    }
+    const presentation = presentationSet.add();
+    presentation.setValue('APP', app, MboConstants.NOACCESSCHECK | MboConstants.NOVALIDATION_AND_NOACTION);
+    return presentation;
 }
 
 /**
@@ -116,7 +135,7 @@ export function syncPresentationLabels(labelApp: string, labels: any): void {
     const maximo = MXServer.getMXServer();
     let labelSet: any = null;
     try {
-        labelSet = maximo.getMboSet('MAXLABELS', maximo.getSystemUserInfo());
+        labelSet = maximo.getMboSet('MAXLABELS', currentUserInfo());
         labelSet.setQbe('APP', labelApp);
         labelSet.setQbeExactMatch(true);
         labelSet.reset();

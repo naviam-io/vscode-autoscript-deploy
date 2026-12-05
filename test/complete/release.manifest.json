@@ -8,6 +8,7 @@
         { "kind": "configuration", "path": "configuration/object-structure.json" },
         { "kind": "inspectionForm", "path": "inspection-form/inspection-form.json" },
         { "kind": "deployScript", "path": "screen/create-testaction-app.js" },
+        { "kind": "screen", "path": "screen/testaction-deprecated.xml" },
         { "kind": "screen", "path": "screen/testaction.xml" },
         { "kind": "configuration", "path": "screen/testaction-changes.json" }
     ]

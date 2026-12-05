@@ -66,7 +66,7 @@ describe('deployScript', () => {
         );
     });
 
-    it('applies the predeploy configuration before the script', async () => {
+    it('applies the predeploy configuration before the script when compatibilityMode is on', async () => {
         const file = tempFile('coretest.js', 'main();');
         fs.writeFileSync(file.replace(/\.js$/, '.predeploy.json'), JSON.stringify({ properties: [] }));
         const order = [];
@@ -78,9 +78,23 @@ describe('deployScript', () => {
                 return { status: 'success' };
             }
         });
+        maximo.config.compatibilityMode = true;
 
         assert.strictEqual(await deployScript(maximo, ui, file, ''), true);
         assert.deepStrictEqual(order, ['config', 'script']);
+    });
+
+    it('refuses a predeploy companion when compatibilityMode is off before posting anything', async () => {
+        const file = tempFile('coretest.js', 'main();');
+        fs.writeFileSync(file.replace(/\.js$/, '.predeploy.json'), JSON.stringify({ properties: [] }));
+        const { ui, calls } = createRecordingUi();
+        const maximo = client({
+            postConfig: async () => assert.fail('should not post predeploy config'),
+            postScript: async () => assert.fail('should not post script')
+        });
+
+        assert.strictEqual(await deployScript(maximo, ui, file, ''), false);
+        assert.match(calls.find((call) => call.method === 'error').message, /coretest\.predeploy\.json.*compatibilityMode/);
     });
 
     it('reports the deployed script to onDeployed', async () => {
@@ -99,6 +113,40 @@ describe('deployScript', () => {
         const maximo = client({ postScript: async () => ({ status: 'error', message: 'rejected' }) });
 
         assert.strictEqual(await deployScript(maximo, ui, file, '', { onDeployed: () => assert.fail('should not report') }), false);
+    });
+
+    it('refuses a local companion deploy sidecar when compatibilityMode is off before posting anything', async () => {
+        for (const sidecarName of ['coretest-deploy.js', 'coretest.deploy.js']) {
+            const file = tempFile('coretest.js', 'main();');
+            fs.writeFileSync(path.join(path.dirname(file), sidecarName), '// sidecar');
+            fs.writeFileSync(file.replace(/\.js$/, '.predeploy.json'), JSON.stringify({ properties: [] }));
+            const { ui, calls } = createRecordingUi();
+            const maximo = client({
+                postConfig: async () => assert.fail('should not post predeploy config'),
+                postScript: async () => assert.fail('should not post script')
+            });
+
+            assert.strictEqual(await deployScript(maximo, ui, file, ''), false);
+            const err = calls.find((call) => call.method === 'error');
+            assert.ok(err, 'expected ui.error');
+            assert.match(err.message, new RegExp(sidecarName.replace(/\./g, '\\.')));
+            assert.match(err.message, /compatibilityMode/);
+        }
+    });
+
+    it('deploys a local companion deploy sidecar when compatibilityMode is on', async () => {
+        const file = tempFile('coretest.js', 'main();');
+        fs.writeFileSync(path.join(path.dirname(file), 'coretest-deploy.js'), '// sidecar');
+        const { ui } = createRecordingUi();
+        let postedSidecar;
+        const maximo = new MaximoClient(new MaximoConfig({ host: 'maximo.example.com', compatibilityMode: true, resourcesDir: os.tmpdir() }));
+        maximo.postScript = async (_script, _progress, _fileName, scriptDeploy) => {
+            postedSidecar = String(scriptDeploy);
+            return { status: 'success', scriptName: 'CORETEST' };
+        };
+
+        assert.strictEqual(await deployScript(maximo, ui, file, ''), true);
+        assert.strictEqual(postedSidecar, '// sidecar');
     });
 });
 

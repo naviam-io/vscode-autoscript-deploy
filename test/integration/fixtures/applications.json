@@ -1,0 +1,99 @@
+{
+    "conditions": {
+        "conditions": [
+            { "conditionNum": "NVTESTAPPC1", "type": "!EXPRESSION!", "expression": "1=1" },
+            { "conditionNum": "NVTESTAPPC2", "type": "!EXPRESSION!", "expression": "1=1" },
+            { "conditionNum": "NVTESTAPPC3", "type": "!EXPRESSION!", "expression": "1=1" }
+        ]
+    },
+    "create": {
+        "applications": [
+            {
+                "app": "NVTESTAPP",
+                "description": "NV Test application",
+                "mainTbName": "TLOAMSOFTWARE",
+                "orderBy": "swname",
+                "signatureOptions": [
+                    { "optionName": "READ", "description": "Access to NV Test application" },
+                    {
+                        "optionName": "NVOPT",
+                        "description": "NV Test option",
+                        "flagName": "WFACTION",
+                        "conditionalProperties": [
+                            {
+                                "groupName": "MAXADMIN",
+                                "groupSeq": 1,
+                                "conditions": [
+                                    {
+                                        "conditionNum": "NVTESTAPPC1",
+                                        "conditionSeq": 1,
+                                        "properties": [
+                                            { "property": "inputmode", "propertyValue": "readonly" },
+                                            { "conditionResult": false, "property": "display", "propertyValue": "false" }
+                                        ]
+                                    },
+                                    { "conditionNum": "NVTESTAPPC2", "conditionSeq": 2, "reevaluate": false, "properties": [{ "property": "label", "propertyValue": "One" }] },
+                                    { "conditionNum": "NVTESTAPPC3", "conditionSeq": 3 }
+                                ]
+                            }
+                        ]
+                    },
+                    {
+                        "optionName": "NVGONE",
+                        "description": "Pruned on update",
+                        "conditionalProperties": [{ "groupName": "MAXADMIN", "conditions": [{ "conditionNum": "NVTESTAPPC1" }] }]
+                    }
+                ],
+                "documentFolders": [{ "docType": "Attachments" }, { "docType": "Images" }]
+            }
+        ]
+    },
+    "update": {
+        "applications": [
+            {
+                "app": "NVTESTAPP",
+                "description": "NV Test application updated",
+                "mainTbName": "TLOAMSOFTWARE",
+                "signatureOptions": [
+                    {
+                        "optionName": "NVOPT",
+                        "description": "NV Test option updated",
+                        "visible": false,
+                        "conditionalProperties": [
+                            {
+                                "groupName": "MAXADMIN",
+                                "groupSeq": 1,
+                                "conditions": [
+                                    { "conditionNum": "NVTESTAPPC2", "conditionSeq": 1, "properties": [{ "property": "label", "propertyValue": "Two" }] },
+                                    { "conditionNum": "NVTESTAPPC1", "conditionSeq": 2, "properties": [{ "property": "inputmode", "propertyValue": "required" }] }
+                                ]
+                            }
+                        ]
+                    },
+                    { "optionName": "NVNEW", "description": "Added on update", "flagName": "LAUNCHENTRY", "flagValue": "SWKBT_EDIT_GUID" }
+                ],
+                "documentFolders": [{ "docType": "Attachments" }]
+            }
+        ]
+    },
+    "retain": {
+        "applications": [
+            {
+                "app": "NVTESTAPP",
+                "description": "NV Test application retained",
+                "mainTbName": "TLOAMSOFTWARE",
+                "signatureOptions": [
+                    { "optionName": "NVOPT", "description": "NV Test option retained", "_retain": ["conditionalProperties"] },
+                    { "optionName": "NVRET", "description": "Added with retain" }
+                ],
+                "_retain": ["signatureOptions", "documentFolders"]
+            }
+        ]
+    },
+    "objectStructure": {
+        "applications": [{ "app": "NVTESTOS", "appType": "OS", "mainTbName": "TLOAMSOFTWARE" }]
+    },
+    "delete": {
+        "applications": [{ "app": "NVTESTAPP", "_delete": true }]
+    }
+}

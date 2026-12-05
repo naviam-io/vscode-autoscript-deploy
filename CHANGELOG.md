@@ -1,4 +1,40 @@
 # Release Notes
+## 26.12.0
+### Versioning
+- Releases now use calendar versioning, `YY.M.BUILD` (year, month, build within the month), starting with `26.12.0`. The version no longer signals compatibility.
+
+### Breaking changes
+- Deprecated script deployment features now fail by default, in script deployments and manifest `deployScript` entries alike: `messages`, `maxvars` and `properties` in `scriptConfig`, `onDeploy`, `onDeployScript`, `<name>.deploy` / `<name>-deploy` sidecar scripts, and `NAVIAM.AUTOSCRIPT.DEPLOY.HISTORY` updates. Move messages, properties and variables to JSON configuration files and post-deploy scripts to manifest `deployScript` entries, or enable compatibility mode (`naviam.maximo.compatibilityMode`, `compatibilityMode` in `.devtools-config.json`, `--compatibilityMode` in the CLI).
+- `<name>.predeploy.json` files, manifest entries without a `kind`, and `varname` in `autoScriptVars` are deprecated and fail by default too. Move predeploy objects under `objects` in the JSON deploy file, add a `kind` to each manifest entry and rename `varname` to `varName`, or enable compatibility mode.
+- Deprecated features may be removed 3 months after the release that deprecates them.
+
+### Configuration types
+- New `variables` (`MAXVARTYPE`), keyed by `varName`, with organization and site values (`MAXVARS`) under `values`, keyed by `orgId` and `siteId`. Unlisted values are deleted unless `values` is retained.
+- New `conditions` (`CONDITION`), keyed by `conditionNum`. An existing condition is updated in place, since Maximo cannot delete a condition in use.
+- New `applications` (`MAXAPPS`), keyed by `app`, with signature options (`SIGOPTION`, `SIGOPTFLAG`) under `signatureOptions`, their conditional properties (`CTRLGROUP`, `CTRLCONDITION`, `CTRLCONDPROP`) under `signatureOptions[].conditionalProperties`, and document folders (`APPDOCTYPE`) under `documentFolders`. Unlisted child records are deleted, except the `READ` option, unless retained. Conditional properties need their security groups and conditions to exist first. Deleting an application deletes everything that belongs to it, including its grants, menus, screen definition and, on Maximo Application Suite, licensing records. Applications Maximo hides, such as those of unlicensed products, are not listed for extraction.
+- New `serviceAuthorizations` (`MAXSERVSECURITY`), keyed by `serviceName` and `methodName`, with the `app` and `optionName` of the required signature option.
+- New `securityGroups` (`MAXGROUP`), keyed by `groupName`, with `startCenterTemplate`, grants to applications and object structures (`APPLICATIONAUTH`) under `applicationAuthorizations` and data restrictions (`SECURITYRESTRICT`) under `dataRestrictions`. Unlisted grants and restrictions are kept; remove one with `_delete`. Granted signature options are checked before anything is deployed, so deploy their applications and object structures in an earlier file or manifest entry.
+- New `lookupMaps` (`MAXLOOKUPMAP`) on object attributes, keyed by `targetAttribute` and `sourceObject`, deployed, extracted, retained and deleted with their attribute.
+- Presentation changes can now be extracted against a baseline screen definition XML, such as the screen as the product shipped it. Elements are matched by `id`, so screens with duplicate ids, such as `TOOLBOX`, cannot be compared.
+- Screen definitions are no longer extracted with `<metadata>`. Deploying a screen that has it still works, with a deprecation warning, but replaces all conditional properties of the application: move them to `applications`.
+- The first screen definition of an application created under `applications` can now be deployed.
+- Integration objects now use `signatureOptions`. `sigOption` is deprecated and cannot be combined with it.
+- Configuration types and screen definitions are deployed and extracted as the authenticated user instead of the system user, so Maximo security and change history apply to that user.
+
+### Server runtime and library
+- Deploying with `_retain` is faster for configuration with many child records.
+- Redeploying an integration object no longer reloads the whole object structure cache, which could exceed the connection timeout on a large system. Manage 9.2 reloads only the redeployed object structure; earlier versions still rebuild part or all of the cache on save. Deleting an integration object still reloads the whole cache.
+- The server-side scripts (`admin`, `form`, `report`, `screens`, `objects`, `deploy`, `extract`) are consolidated into `NAVIAM.AUTOSCRIPT.LIBRARY`, written in TypeScript, with the deprecated deployment hooks in `NAVIAM.AUTOSCRIPT.LEGACY`. Upgrading removes the retired scripts, including `NAVIAM.AUTOSCRIPT.STORE`, and keeps `NAVIAM.AUTOSCRIPT.DEPLOY.HISTORY`.
+- Fixed database configuration turning off Admin Mode that was already on before deployment.
+- Fixed inspection form deployment setting `AUDIOCACHEFBACK` on the field instead of the field option, and extraction returning only the first of several linked scripts (`INSPFORMSCRIPT`).
+- Fixed BIRT report extraction: binary resources, such as images, written as UTF-8 text; `reports.xml` for a single report; `BMXAA5478E` when no report had been run or imported since the server started; reports without an imported design being listed; and exporting a report whose folder differs from its application.
+- Fixed `createOnly` screen deployment misinterpreting existing start center templates (`SCTEMPLATE`).
+- Fixed synonym domain deployment keeping only the last of several new values, and committing deleted values before the rest of the domain was saved.
+- Fixed Object DBC extraction on Manage 9.0 and earlier (`BMXAA4176E` on 9.0 and 8.11, `NoClassDefFoundError: psdi.configure.Unlcvt` on 8.11).
+
+### Connections
+- Fixed configuration deploys aborting with `Error applying configuration: aborted` when a step, such as redeploying an integration object, ran longer than the connection timeout without reporting progress. The deploy now waits up to `naviam.maximo.configurationTimeout` between progress reports; `0` waits without limit.
+
 ## 1.31.1
 - Fixed redeploying a screen failing with `BMXAA4129E` for a label that already exists, such as on `WOTRACK`. The first deployment worked, every later one could fail.
 - Fixed the duplicate row check of integration framework records and end points, and finding controls for screen changes, possibly giving wrong results from the second deployment on when there are more than 500 rows or controls.

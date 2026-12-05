@@ -35,6 +35,9 @@ describe('CLI configuration', () => {
         assert.strictEqual(config.retainedSnapshots, 'discard');
         assert.strictEqual(config.recursive, true);
         assert.strictEqual(config.configurationTimeout, 5);
+        assert.strictEqual(config.compatibilityMode, false);
+        assert.strictEqual(configure('deploy', { compatibilityMode: true }).compatibilityMode, true);
+        assert.strictEqual(configure('deploy', {}, { deploy: { compatibilityMode: true } }).compatibilityMode, true);
     });
 
     it('reads extract names as a list', () => {
@@ -101,6 +104,17 @@ describe('CLI configuration', () => {
         assert.throws(() => dbc({ name: ['ASSET', 'WORKORDER'], file: 'a.dbc' }), /exactly one --name/);
         assert.throws(() => dbc({ name: ['ASSET'], file: 'a.dbc' }), /--where/);
         assert.doesNotThrow(() => dbc({ name: ['ASSET'], file: 'a.dbc', where: "assetnum = 'X'" }));
+    });
+
+    it('requires one name and a readable baseline for a presentations extract', () => {
+        const directory = tempDir();
+        fs.writeFileSync(path.join(directory, 'wotrack.xml'), '<presentation id="wotrack"/>');
+        const extract = (args) => validateConfiguration(configure('extract', { directory, type: 'presentations', ...args }));
+
+        assert.throws(() => extract({ baseline: 'wotrack.xml' }), /exactly one --name/);
+        assert.throws(() => extract({ name: ['WOTRACK'] }), /--baseline/);
+        assert.throws(() => extract({ name: ['WOTRACK'], baseline: 'missing.xml' }), /--baseline/);
+        assert.doesNotThrow(() => extract({ name: ['WOTRACK'], baseline: 'wotrack.xml' }));
     });
 
     it('requires a known DBC type and an object for attributes', () => {

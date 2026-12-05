@@ -1,5 +1,5 @@
 /*
- * Unit tests for astToJavaScript in resources/naviam.autoscript.deploy.js, which converts the
+ * Unit tests for astToJavaScript in resources/naviam.autoscript.library.js, which converts the
  * scriptConfig AST node of a JavaScript automation script into a plain object.
  *
  * Inside Maximo the AST comes from Nashorn's load('nashorn:parser.js'). Nashorn is not available on
@@ -12,7 +12,7 @@ import assert from 'node:assert';
 import * as acorn from 'acorn';
 import { loadScriptFunctions } from '../harness.js';
 
-const { astToJavaScript } = loadScriptFunctions('resources/naviam.autoscript.deploy.js', ['astToJavaScript', 'astPropertyKeyName'], {});
+const { astToJavaScript } = loadScriptFunctions('resources/naviam.autoscript.library.js', ['astToJavaScript', 'astPropertyKeyName']);
 
 function parseScriptConfig(source) {
     return acorn.parse(source, { ecmaVersion: 5 }).body[0].declarations[0].init;

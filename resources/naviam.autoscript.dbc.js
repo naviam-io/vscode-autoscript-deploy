@@ -7,7 +7,6 @@ var HashMap = Java.type('java.util.HashMap');
 var ArrayList = Java.type('java.util.ArrayList');
 
 var SQLConverter = Java.type('psdi.iface.util.SQLConverter');
-var SQLConverterUtil = Java.type('psdi.iface.util.SQLConverterUtil');
 var MXServer = Java.type('psdi.server.MXServer');
 
 var MboConstants = Java.type('psdi.mbo.MboConstants');
@@ -218,7 +217,18 @@ function getObjects(name, fileName, description) {
         // Use the ConnectionKey to get a java.sql.Connection
         var connection = dbManager.getConnection(connectionKey);
 
-        var converterUtil = new SQLConverterUtil(connection, Java.type('java.lang.System').out, null);
+        // Load SQLConverterUtil reflectively so Nashorn skips Class.getMethods() (Unlcvt is absent on Manage 8.11).
+        var converterUtilClass = MXServer.class.getClassLoader().loadClass('psdi.iface.util.SQLConverterUtil');
+        var converterUtil = converterUtilClass
+            .getConstructor(Java.type('java.sql.Connection').class, Java.type('java.io.PrintStream').class, JavaString.class)
+            .newInstance(connection, Java.type('java.lang.System').out, null);
+        var buildDefineTable = converterUtilClass.getDeclaredMethod(
+            'buildDefaineTableDBC',
+            JavaString.class,
+            Java.type('java.lang.Boolean').TYPE,
+            Java.type('java.util.List').class,
+            Java.type('java.lang.Boolean').TYPE
+        );
 
         var names = name.split(',');
 
@@ -270,7 +280,11 @@ function getObjects(name, fileName, description) {
 
                 var maxObject = objectSet.moveFirst();
                 if (maxObject) {
-                    converterUtil.buildDefaineTableDBC(objectName, maxObject.getBoolean('MAINOBJECT'), rootList, false);
+                    try {
+                        buildDefineTable.invoke(converterUtil, objectName, maxObject.getBoolean('MAINOBJECT'), rootList, false);
+                    } catch (e) {
+                        throw typeof e.getTargetException === 'function' ? e.getTargetException() : e;
+                    }
                 }
 
                 getIndexes(maxObject, rootList);
@@ -339,6 +353,7 @@ function getIndexes(mbo, list) {
 function getRelationships(mbo, list) {
     if (mbo && mbo instanceof Java.type('psdi.mbo.Mbo') && mbo.isBasedOn('MAXOBJECTCFG')) {
         var relationshipSet = mbo.getMboSet('MAXRELATIONSHIP');
+        var hasIsDefault = relationshipSet.getMboSetInfo().getMboValueInfo('ISDEFAULT') !== null;
         while (relationshipSet.moveNext()) {
             var relationship = relationshipSet.getMbo();
             var relationshipElement = new Element('create_relationship');
@@ -352,7 +367,7 @@ function getRelationships(mbo, list) {
                 relationshipElement.setAttribute('remarks', 'true');
             }
 
-            if (relationship.getBoolean('ISDEFAULT')) {
+            if (hasIsDefault && relationship.getBoolean('ISDEFAULT')) {
                 relationshipElement.setAttribute('isdefault', 'true');
             }
 

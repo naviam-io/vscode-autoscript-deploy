@@ -58,6 +58,38 @@
                     "searchType": "EXACT",
                     "defaultValue": "0",
                     "positive": true
+                },
+                {
+                    "attribute": "NVTEST_SITEID",
+                    "description": "Site",
+                    "title": "Site",
+                    "type": "UPPER",
+                    "length": 8,
+                    "searchType": "WILDCARD"
+                },
+                {
+                    "attribute": "NVTEST_ASSETNUM",
+                    "description": "Asset",
+                    "title": "Asset",
+                    "type": "UPPER",
+                    "length": 25,
+                    "searchType": "WILDCARD",
+                    "lookupMaps": [
+                        {
+                            "targetAttribute": "NVTEST_ASSETNUM",
+                            "sourceObject": "ASSET",
+                            "sourceKey": "ASSETNUM",
+                            "sequence": 1,
+                            "allowNull": false
+                        },
+                        {
+                            "targetAttribute": "NVTEST_SITEID",
+                            "sourceObject": "ASSET",
+                            "sourceKey": "SITEID",
+                            "sequence": 2,
+                            "allowNull": true
+                        }
+                    ]
                 }
             ],
             "relationships": [

@@ -32,18 +32,17 @@ const DB_CONFIG_ERROR = /BMX.*?E(?= -)/;
 
 /**
  * Whether a deployment configuration declares objects, and so may need a database configuration.
- * "maxObjects" is the historical predeploy name and "objects" the current one.
  *
  * @param {object} config the deployment configuration
  * @returns {boolean}
  */
 export function declaresObjects(config) {
-    return (Array.isArray(config.maxObjects) && config.maxObjects.length > 0) || (Array.isArray(config.objects) && config.objects.length > 0);
+    return Array.isArray(config.objects) && config.objects.length > 0;
 }
 
 /**
- * Applies any pending database configuration, taking Admin Mode when Maximo says it is required and
- * the user agrees to it.
+ * Applies any pending database configuration, taking Admin Mode for the duration when Maximo requires
+ * it, it is not already on and the user agrees to it.
  *
  * @param {*} client the Maximo client
  * @param {import('../ui.js').Ui} ui
@@ -52,25 +51,38 @@ export function declaresObjects(config) {
  * @returns {Promise<boolean>} whether the database is now configured
  */
 export async function performDatabaseConfiguration(client, ui, config, { pollIntervalMs = 2000 } = {}) {
-    if (!(await client.dbConfigRequired())) {
+    const initial = await client.adminStatus();
+    if (!initial.configDBRequired) {
         Logger.info('No database configuration is pending.', LOG_SOURCE);
         return true;
     }
 
     Logger.info('Database configuration is required.', LOG_SOURCE);
 
-    const adminMode = await client.dbConfigRequiresAdminMode();
-    if (adminMode && !(await _confirmAdminMode(ui, config))) {
+    const requiresAdminMode = initial.configDBRequiresAdminMode;
+    const toggleAdminMode = requiresAdminMode && !initial.adminModeOn;
+    if (toggleAdminMode && !(await _confirmAdminMode(ui, config))) {
         return false;
     }
 
-    const esig = adminMode ? ESIG.adminMode : ESIG.live;
-    const originalEsig = await _confirmEsigDisable(client, ui, esig);
+    const esig = toggleAdminMode ? ESIG.adminMode : ESIG.live;
+    const originalEsig = await _confirmEsigDisable(initial.esig, ui, esig);
     if (originalEsig === false) {
         return false;
     }
 
     const wait = () => sleep(pollIntervalMs);
+    let adminModeEnabled = false;
+    let failure = null;
+    // Every cleanup step runs; a failing one is logged and never hides the first error.
+    const cleanUp = async (step, description) => {
+        try {
+            await step();
+        } catch (error) {
+            Logger.error(`Failed to ${description} after database configuration: ${error.message}`, error, LOG_SOURCE);
+            failure ??= error;
+        }
+    };
     try {
         if (originalEsig) {
             await _setEsig(
@@ -80,17 +92,26 @@ export async function performDatabaseConfiguration(client, ui, config, { pollInt
                 `Temporarily disabling e-signature on ${esig.options.join('/')}.`
             );
         }
-        if (adminMode) {
+        if (toggleAdminMode) {
             await _setAdminMode(client, ui, true, wait);
+            adminModeEnabled = true;
         }
-        await _applyDbConfig(client, ui, adminMode, wait);
-        if (adminMode) {
-            await _setAdminMode(client, ui, false, wait);
-        }
-    } finally {
-        if (originalEsig) {
-            await _setEsig(client, ui, originalEsig, `Restoring the original e-signature settings on ${esig.options.join('/')}.`);
-        }
+        await _applyDbConfig(client, ui, requiresAdminMode, wait);
+    } catch (error) {
+        failure = error;
+    }
+
+    if (adminModeEnabled) {
+        await cleanUp(() => _setAdminMode(client, ui, false, wait), 'turn off Admin Mode');
+    }
+    if (originalEsig) {
+        await cleanUp(
+            () => _setEsig(client, ui, originalEsig, `Restoring the original e-signature settings on ${esig.options.join('/')}.`),
+            'restore e-signature settings'
+        );
+    }
+    if (failure) {
+        throw failure;
     }
 
     return true;
@@ -124,8 +145,7 @@ async function _confirmAdminMode(ui, config) {
 /**
  * @returns {Promise<object | null | false>} the e-signature settings to restore, null when none need disabling, false when the user declined
  */
-async function _confirmEsigDisable(client, ui, { options, prompt }) {
-    const current = await client.getAdminModeEsigEnabled();
+async function _confirmEsigDisable(current, ui, { options, prompt }) {
     if (!current || !options.some((option) => current[option] === true)) {
         return null;
     }
@@ -155,7 +175,7 @@ async function _setAdminMode(client, ui, on, wait) {
         await wait();
         progress.report({ message: `Requested Admin Mode ${label}` });
 
-        while ((await client.isAdminModeOn()) !== on) {
+        while ((await client.adminStatus()).adminModeOn !== on) {
             await wait();
             progress.report({ message: `Waiting for Admin Mode ${label}` });
         }
@@ -173,14 +193,14 @@ async function _applyDbConfig(client, ui, adminMode, wait) {
 
         if (adminMode) {
             // Wait for the configuration to start, so Admin Mode is not turned off before it runs.
-            while ((await client.dbConfigInProgress()) === false) {
+            while ((await client.adminStatus()).configuring === false) {
                 await wait();
             }
         } else {
             await wait();
         }
 
-        while ((await client.dbConfigInProgress()) === true) {
+        while ((await client.adminStatus()).configuring === true) {
             await wait();
             progress.report({ message: adminMode ? await _latestDbConfigMessage(client) : 'Waiting for database configuration to complete' });
         }

@@ -3,6 +3,7 @@
 'use strict';
 
 const path = require('path');
+const webpack = require('webpack');
 // var nodeExternals = require('webpack-node-externals');
 
 /**@type {import('webpack').Configuration}*/
@@ -56,5 +57,10 @@ const config = {
             },
         ],
     },
+    plugins: [
+        new webpack.DefinePlugin({
+            __MDT_VERSION__: JSON.stringify(require('./package.json').version),
+        }),
+    ],
 };
 module.exports = config;

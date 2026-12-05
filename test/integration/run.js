@@ -5,9 +5,9 @@
  *   MAXIMO_APIKEY=<key> npm run test:integration
  *   MAXIMO_APIKEY=<key> npm run test:integration -- --env "Local AQF" --case cron-tasks
  *
- * By default the Maximo side scripts from the working tree (naviam.autoscript.deploy.js,
- * naviam.autoscript.library.js, naviam.autoscript.objects.js, naviam.autoscript.screens.js,
- * naviam.autoscript.form.js and naviam.autoscript.report.js) are uploaded before the tests run, so the tests always verify the local code. Pass --no-install to skip that step.
+ * By default the Maximo side scripts from the working tree (naviam.autoscript.library.js,
+ * naviam.autoscript.legacy.js and naviam.autoscript.dbc.js)
+ * are uploaded before the tests run, so the tests always verify the local code. Pass --no-install to skip that step.
  *
  * Pass --verbose to print what Maximo reports while a case runs: the progress, info and warning
  * events a configuration deployment streams, the database configuration messages, and the step a
@@ -21,12 +21,9 @@ import { loadEnvironment, MaximoTestClient, REPO_ROOT } from './harness.js';
 const CASES_DIR = path.join(import.meta.dirname, 'cases');
 
 const MAXIMO_SCRIPTS = [
-    path.join(REPO_ROOT, 'resources', 'naviam.autoscript.deploy.js'),
     path.join(REPO_ROOT, 'resources', 'naviam.autoscript.library.js'),
-    path.join(REPO_ROOT, 'resources', 'naviam.autoscript.objects.js'),
-    path.join(REPO_ROOT, 'resources', 'naviam.autoscript.screens.js'),
-    path.join(REPO_ROOT, 'resources', 'naviam.autoscript.form.js'),
-    path.join(REPO_ROOT, 'resources', 'naviam.autoscript.report.js')
+    path.join(REPO_ROOT, 'resources', 'naviam.autoscript.legacy.js'),
+    path.join(REPO_ROOT, 'resources', 'naviam.autoscript.dbc.js')
 ];
 
 function parseArgs(argv) {
@@ -69,6 +66,8 @@ async function main() {
             await client.installScript(source);
         }
     }
+
+    await client.ensureAdminModeOff();
 
     const cases = await discoverCases(options.only);
     const failures = [];

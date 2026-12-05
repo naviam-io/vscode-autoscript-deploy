@@ -1,4 +1,11 @@
 # Release Notes
+## 26.12.0
+- Node.js 22 or later is now required.
+- Releases now use calendar versioning, `YY.M.BUILD`, so the version jumps from 1.31.1 to 26.12.0. The version no longer signals compatibility.
+- Changes in the core logic: see the [Maximo Developer Tools release notes](https://github.com/naviam-io/vscode-autoscript-deploy/blob/main/CHANGELOG.md#26120).
+- New deploy option: `--compatibilityMode` (`deploy.compatibilityMode` in `settings.json`, default `false`).
+- New extract option: `--baseline` (`extract.baseline` in `settings.json`), the screen definition XML that `--type presentations` compares the named application's screen with.
+
 ## 1.31.1
 - Changes in the core logic: see the [Maximo Developer Tools release notes](https://github.com/naviam-io/vscode-autoscript-deploy/blob/main/CHANGELOG.md#1311).
 - The product is now named Maximo Developer Tools everywhere, including in the CLI output, instead of Maximo Development Tools or Naviam Developer Tools in some places.

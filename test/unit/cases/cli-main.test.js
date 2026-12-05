@@ -34,6 +34,14 @@ describe('CLI main', () => {
         assert.match(stderr, /Unknown argument/);
     });
 
+    it('accepts --compatibilityMode on deploy', async () => {
+        const { code, stderr } = await run(['deploy', '--compatibilityMode']);
+
+        assert.strictEqual(code, 1);
+        assert.doesNotMatch(stderr, /Unknown argument/);
+        assert.match(stderr, /A host name or IP address is required/);
+    });
+
     it('fails with the validation message before connecting', async () => {
         const { code, stderr } = await run(['log', '--settings', settingsFile({ apikey: 'k' })]);
 

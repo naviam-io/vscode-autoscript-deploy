@@ -48,7 +48,8 @@ function installPackage(work) {
 
     const packDir = path.join(work, 'pack');
     fs.mkdirSync(packDir);
-    const [packed] = JSON.parse(run('npm pack ./cli --json --pack-destination "' + packDir + '"', REPO_ROOT));
+    // npm 12 keys the pack output by package name; earlier versions return an array.
+    const [packed] = Object.values(JSON.parse(run('npm pack ./cli --json --pack-destination "' + packDir + '"', REPO_ROOT)));
 
     const installDir = path.join(work, 'install');
     fs.mkdirSync(installDir);
@@ -165,7 +166,7 @@ function maximoSteps(cli, root, client) {
         [
             'deploy a JSON configuration file',
             async () => {
-                // The objects script that reads the message is installed by the first deploy.
+                // The library script that reads the message is installed by the first deploy.
                 assertEquals(await client.extract('messages', MESSAGE_LABEL), null, 'Message ' + MESSAGE_LABEL + ' already exists');
                 expectExit(cli.run(['deploy', '--file', 'config/messages.json']), 0, 'Deploying the messages');
                 assertNotNull(await client.extract('messages', MESSAGE_LABEL), 'Message ' + MESSAGE_LABEL + ' was not deployed');

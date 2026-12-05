@@ -7,6 +7,7 @@ import * as path from 'path';
 import { window, env, Uri, workspace, commands } from 'vscode';
 import Logger from '../logger';
 import { CONFIGURATION_TYPES, fetchConfiguration, mergeConfiguration } from '../core/extract/extract-configuration.js';
+import { parsePresentation } from '../core/extract/presentation-diff.js';
 import vscodeUi from '../vscode-ui.js';
 
 const LOG_SOURCE = 'ExtractObjectsCommand';
@@ -29,14 +30,23 @@ export default async function extractObjectCommand(client) {
         }
         Logger.info(`Selected ${selection.label} for JSON extraction.`, LOG_SOURCE);
 
-        let selectedObjects = await displayObjectList(client, selection.group, selection.label);
+        let selectedObjects = await displayObjectList(client, selection);
 
         if (typeof selectedObjects !== 'undefined' && Array.isArray(selectedObjects) && selectedObjects.length > 0) {
+            let baselinePath;
+            if (selection.baseline) {
+                baselinePath = await selectBaseline(selectedObjects[0].label);
+                if (!baselinePath) {
+                    Logger.info(`Extract ${selection.label} command cancelled without selecting a baseline.`, LOG_SOURCE);
+                    return;
+                }
+            }
             const selectedLabels = selectedObjects.map((obj) => obj.label).join(', ');
             Logger.info(`Extracting ${selectedObjects.length} ${selection.label.toLowerCase()} item(s): ${selectedLabels}.`, LOG_SOURCE);
             let results, cancelled;
             try {
-                ({ results, cancelled } = await fetchConfiguration(client, vscodeUi, selection, selectedObjects));
+                const baseline = baselinePath ? await parsePresentation(fs.readFileSync(baselinePath, 'utf8')) : undefined;
+                ({ results, cancelled } = await fetchConfiguration(client, vscodeUi, selection, selectedObjects, baseline));
             } catch (error) {
                 Logger.error(`Error extracting ${selection.label.toLowerCase()}.`, error, LOG_SOURCE);
                 window.showErrorMessage(`Error extracting ${selection.label.toLowerCase()}:\n${error.message}`, { modal: true });
@@ -103,6 +113,9 @@ export default async function extractObjectCommand(client) {
                 }
             } else if (cancelled) {
                 Logger.info(`Extract ${selection.label} command was cancelled.`, LOG_SOURCE);
+            } else {
+                Logger.info(`No ${selection.label.toLowerCase()} were extracted.`, LOG_SOURCE);
+                window.showInformationMessage(`No ${selection.label.toLowerCase()} were extracted.`);
             }
         } else {
             Logger.info(`Extract ${selection.label} command cancelled without selecting objects.`, LOG_SOURCE);
@@ -147,14 +160,32 @@ function tryParseJson(text) {
 }
 
 /**
- * STEP 2: The multi-select quick pick with a loading indicator.
- * This is triggered if the user selects the "Advanced..." option in step 1.
+ * STEP 3 of a baseline type: the screen definition XML to compare with, the workspace file named
+ * after the application first.
  */
-async function displayObjectList(client, objectType, label) {
+async function selectBaseline(app) {
+    const expected = app.toLowerCase() + '.xml';
+    const files = (await workspace.findFiles('**/*.xml', '**/node_modules/**'))
+        .map((uri) => ({ label: workspace.asRelativePath(uri), path: uri.fsPath, first: path.basename(uri.fsPath).toLowerCase() === expected }))
+        .sort((a, b) => b.first - a.first || a.label.localeCompare(b.label));
+    const browse = { label: 'Browse\u2026' };
+    const picked = files.length > 0 ? await window.showQuickPick([...files, browse], { title: `Step 3: Select the baseline screen definition of ${app}` }) : browse;
+    if (picked !== browse) {
+        return picked?.path;
+    }
+    const uris = await window.showOpenDialog({ canSelectMany: false, filters: { 'Screen Definition': ['xml'] }, title: `Select the baseline screen definition of ${app}` });
+    return uris?.[0]?.fsPath;
+}
+
+/**
+ * STEP 2: The quick pick of records with a loading indicator, a single record for a baseline type.
+ */
+async function displayObjectList(client, type) {
+    const label = type.label;
     const quickPick = window.createQuickPick();
     quickPick.step = 2;
-    quickPick.totalSteps = 2;
-    quickPick.canSelectMany = true;
+    quickPick.totalSteps = type.baseline ? 3 : 2;
+    quickPick.canSelectMany = !type.baseline;
     quickPick.title = `Step 2: Select ${label.toLowerCase()} from the list`;
     quickPick.matchOnDescription = true;
 
@@ -163,7 +194,7 @@ async function displayObjectList(client, objectType, label) {
     quickPick.busy = true;
     quickPick.show();
 
-    const objects = await client.getObjectList(objectType);
+    const objects = await client.getObjectList(type.group);
 
     if (objects != null && Array.isArray(objects)) {
         var items = objects.map((obj) => {
@@ -178,7 +209,7 @@ async function displayObjectList(client, objectType, label) {
 
         quickPick.items = items;
     }
-    quickPick.placeholder = `Select all ${label.toLowerCase()}`;
+    quickPick.placeholder = type.baseline ? 'Select one' : `Select all ${label.toLowerCase()}`;
     quickPick.busy = false;
 
     // --- Wait for user interaction (selection or cancellation) ---

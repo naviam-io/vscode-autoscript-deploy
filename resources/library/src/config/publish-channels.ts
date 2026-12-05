@@ -1,13 +1,27 @@
 /// <reference path="../../globals.d.ts" />
 /// <reference path="../../manage-facade.d.ts" />
 
-import { applyValues, arrayOrEmpty, close, rejectDuplicates, requireKeys, updateProgress, updateWarning, valueOrDefault } from '../core/util';
+import {
+    applyValues,
+    arrayOrEmpty,
+    close,
+    currentUserInfo,
+    listRecords,
+    putExtractedValues,
+    rejectDuplicates,
+    requireKeys,
+    SummaryItem,
+    updateProgress,
+    updateWarning,
+    valueOrDefault,
+    withMboById
+} from '../core/util';
 import { applyRetainedValues, hasRetainDeclarations, retainIdentityOf } from '../core/retained-values';
 import { deleteSnapshot, readSnapshot, snapshotKey, writeSnapshot } from '../core/snapshot-store';
 import { captureExistingState } from '../core/capture';
-import { MaximoProcessingRule, addProcessingRules } from './processing-rules';
-import { MaximoIntegrationControl, addIntegrationControls } from './integration-controls';
-import { MaximoIntegrationObject, isPredefined, process as processIntegrationObject } from './integration-objects';
+import { MaximoProcessingRule, addProcessingRules, extractProcessingRules } from './processing-rules';
+import { MaximoIntegrationControl, addIntegrationControls, extractIntegrationControls } from './integration-controls';
+import { extract as extractIntegrationObject, isPredefined, MaximoIntegrationObject, process as processIntegrationObject } from './integration-objects';
 
 var MXServer = Java.type('psdi.server.MXServer');
 var SqlFormat = Java.type('psdi.mbo.SqlFormat');
@@ -15,13 +29,61 @@ var SqlFormat = Java.type('psdi.mbo.SqlFormat');
 /** The Maximo object a publish channel snapshot is keyed by. */
 export const SNAPSHOT_OBJECT = 'MAXIFACEOUT';
 
+export function list(): SummaryItem[] {
+    return listRecords('MAXIFACEOUT', ['IFACENAME', 'DESCRIPTION'], 'IFACENAME');
+}
+
+export function extract(id: string | number): Record<string, any> | null {
+    return withMboById('MAXIFACEOUT', id, function (channelMbo: psdi.mbo.MboRemote): Record<string, any> {
+        const channel: Record<string, any> = {
+            ifaceName: channelMbo.getString('IFACENAME'),
+            intObjectName: channelMbo.getString('INTOBJECTNAME')
+        };
+        putExtractedValues(channel, channelMbo, [
+            ['description', 'DESCRIPTION'],
+            ['listener', 'LISTENER', 'boolean'],
+            ['publishJson', 'PUBLISHJSON', 'boolean'],
+            ['retainMbos', 'RETAINMBOS', 'boolean'],
+            ['skipDiffObject', 'SKIPDIFFOBJECT', 'boolean'],
+            ['storeMsg', 'STOREMSG', 'boolean'],
+            ['useTxnTracking', 'USETXNTRACKING', 'boolean'],
+            ['eventFilterClass', 'EVENTFILTERCLASS'],
+            ['extMsgIdField', 'EXTMSGIDFIELD'],
+            ['ifaceExitClass', 'IFACEEXITCLASS'],
+            ['ifaceMapName', 'IFACEMAPNAME'],
+            ['ifaceUserExitClass', 'IFACEUSEREXITCLASS'],
+            ['ifaceTbName', 'IFACETBNAME'],
+            ['searchField', 'SEARCHFIELD'],
+            ['templateName', 'TEMPLATENAME']
+        ]);
+
+        const controls = extractIntegrationControls(channelMbo, 'MAXIFACEOUTCNTL');
+        if (controls.length > 0) {
+            channel.integrationControls = controls;
+        }
+
+        const rules = extractProcessingRules(channelMbo, 'MAXIFACEPROC');
+        if (rules.length > 0) {
+            channel.processingRules = rules;
+        }
+
+        const objectStructure = channelMbo.getMboSet('$OBJECTSTRUCTURE', 'MAXINTOBJECT', 'intobjectname = :intobjectname').moveFirst();
+        if (objectStructure != null && objectStructure.getBoolean('USERDEFINED')) {
+            delete channel.intObjectName;
+            channel.objectStructure = extractIntegrationObject(objectStructure.getUniqueIDValue());
+        }
+
+        return channel;
+    });
+}
+
 /** Deletes the existing channel and creates it again, with an embedded object structure in between. */
 export function process(channel: MaximoPublishChannel): void {
     const maximo: psdi.server.MXServer = MXServer.getMXServer();
     const key = snapshotKey(SNAPSHOT_OBJECT, retainIdentityOf(channel));
     let mboSet: psdi.mbo.MboSetRemote | null = null;
     try {
-        mboSet = maximo.getMboSet('MAXIFACEOUT', maximo.getSystemUserInfo());
+        mboSet = maximo.getMboSet('MAXIFACEOUT', currentUserInfo());
 
         if (channel._delete) {
             updateProgress('Deleting publish channel ' + channel.ifaceName);
@@ -159,6 +221,7 @@ function findPublishChannel(mboSet: psdi.mbo.MboSetRemote, ifaceName: string): p
     const sqlf = new SqlFormat('ifacename = :1');
     sqlf.setObject(1, 'MAXIFACEOUT', 'IFACENAME', ifaceName);
     mboSet.setWhere(sqlf.format());
+    mboSet.reset();
     return mboSet.moveFirst();
 }
 

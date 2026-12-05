@@ -53,11 +53,23 @@ describe('deployManifest', () => {
         assert.ok(calls.some((call) => call.method === 'error' && /Deployment stopped after 0 of 2/.test(call.message)));
     });
 
-    it('passes entries without a kind to onDeprecations', async () => {
+    it('refuses entries without a kind when compatibilityMode is off and deploys nothing', async () => {
+        const { dir, file } = manifest(['a.json']);
+        fs.writeFileSync(path.join(dir, 'a.json'), '{"properties":[]}');
+        const client = { config: {}, postConfig: async () => assert.fail('should not deploy') };
+        const { ui, calls } = createRecordingUi();
+
+        const result = await deployManifest(client, ui, file, { onDeprecations: () => assert.fail('should not report') });
+
+        assert.strictEqual(result.deployed, false);
+        assert.match(calls.find((call) => call.method === 'error').message, /without a "kind".*compatibilityMode/);
+    });
+
+    it('passes entries without a kind to onDeprecations when compatibilityMode is on', async () => {
         const { dir, file } = manifest(['a.json']);
         fs.writeFileSync(path.join(dir, 'a.json'), '{"properties":[]}');
         const seen = [];
-        const client = { postConfig: async () => {} };
+        const client = { config: { compatibilityMode: true }, postConfig: async () => {} };
         const { ui } = createRecordingUi();
 
         const result = await deployManifest(client, ui, file, { onDeprecations: (manifestPath, deprecations) => seen.push(deprecations.length) });

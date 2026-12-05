@@ -18,7 +18,12 @@ const RECORD_LABELS = {
     endPoints: 'end point',
     publishChannels: 'publish channel',
     enterpriseServices: 'enterprise service',
-    externalSystems: 'external system'
+    externalSystems: 'external system',
+    variables: 'variable',
+    conditions: 'condition',
+    applications: 'application',
+    serviceAuthorizations: 'service authorization',
+    securityGroups: 'security group'
 };
 
 const SECOND = 1000;

@@ -41,7 +41,7 @@ function deletion({ existingContext = true, previous = null, saveError } = {}) {
     };
     const { deleteIntegrationObject } = loadScriptFunctions(
         'resources/naviam.autoscript.library.js',
-        ['deleteIntegrationObject', 'saveDeletedIntegrationObject', 'deleteNonCascadingChildren'],
+        ['deleteIntegrationObject', 'saveDeletedIntegrationObject', 'reloadObjectStructureCache', 'deleteNonCascadingChildren'],
         {
             findIntegrationObject: (mboSet) => mboSet.moveFirst(),
             Java: {
@@ -88,5 +88,74 @@ describe('object-structure deletion cache refresh', () => {
         assert.throws(test.run, (error) => error === failure);
         assert.equal(test.events.includes('reload'), false);
         test.assertRestored();
+    });
+});
+
+function recreate({ saveError } = {}) {
+    const events = [];
+    const context = { getProperty: () => null, setProperty: () => {}, removeProperty: () => {} };
+    const IntegrationContext = {
+        getCurrentContext: () => context,
+        createCurrentContext: () => context,
+        destroyCurrentContext: () => {}
+    };
+    const existing = {
+        getBoolean: () => false,
+        delete: () => events.push('delete'),
+        getMboSet: () => ({ deleteAll: () => {} })
+    };
+    let saves = 0;
+    const set = {
+        reset: () => {},
+        add: () => ({ getUniqueIDValue: () => 2 }),
+        getMboForUniqueId: () => ({}),
+        save: () => {
+            saves++;
+            events.push('save');
+            if (saves === 2 && saveError) throw saveError;
+        }
+    };
+    const { addOrUpdateIntegrationObject } = loadScriptFunctions(
+        'resources/naviam.autoscript.library.js',
+        ['addOrUpdateIntegrationObject', 'saveDeletedIntegrationObject', 'reloadObjectStructureCache', 'deleteNonCascadingChildren'],
+        {
+            findIntegrationObject: () => existing,
+            hasRetainDeclarations: () => false,
+            updateProgress: () => {},
+            applyIntegrationObjectValues: () => {},
+            applySignatureOptions: () => {},
+            applyOSLCActions: () => {},
+            applyOSLCQueries: () => {},
+            applyQueryTemplates: () => {},
+            Java: {
+                type: (name) => {
+                    if (name === 'psdi.server.MXServer') return { getMXServer: () => ({ reloadMaximoCache: () => events.push('reload') }) };
+                    if (name === 'psdi.iface.mic.IntegrationContext') return IntegrationContext;
+                    if (name === 'psdi.iface.mos.ObjectStructureCache') {
+                        return { getInstance: () => ({ getName: () => 'MAXINTOBJECT' }) };
+                    }
+                    throw new Error('Unexpected Java class ' + name);
+                }
+            }
+        }
+    );
+    return {
+        run: () => addOrUpdateIntegrationObject(set, { intObjectName: 'TEST_CACHE', useOSSecurity: false }, 'key'),
+        events
+    };
+}
+
+describe('object-structure recreate cache refresh', () => {
+    it('leaves the refresh to the save of the recreated object structure', () => {
+        const test = recreate();
+        test.run();
+        assert.deepEqual(test.events, ['delete', 'save', 'save', 'save']);
+    });
+
+    it('reloads the whole cache when the recreated object structure fails to save', () => {
+        const failure = new Error('Save failed');
+        const test = recreate({ saveError: failure });
+        assert.throws(test.run, (error) => error === failure);
+        assert.deepEqual(test.events, ['delete', 'save', 'save', 'reload']);
     });
 });

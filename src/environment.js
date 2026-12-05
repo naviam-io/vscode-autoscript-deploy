@@ -54,6 +54,7 @@ function resolveEnvironment(selected, settings = NO_SETTINGS) {
         allowUntrustedCerts: typeof env.allowUntrustedCerts !== 'undefined' ? env.allowUntrustedCerts : settings.get('maximo.allowUntrustedCerts'),
         timeout: env.timeout ?? settings.get('maximo.timeout') ?? 30,
         configurationTimeout: env.configurationTimeout ?? settings.get('maximo.configurationTimeout') ?? 5,
+        compatibilityMode: typeof env.compatibilityMode !== 'undefined' ? env.compatibilityMode : Boolean(settings.get('maximo.compatibilityMode') ?? false),
         ca: env.ca ?? settings.get('maximo.customCA'),
         extractLocation: env.extractLocation ?? settings.get('maximo.extractLocation'),
         extractLocationScreens: env.extractLocationScreens ?? settings.get('maximo.extractScreenLocation'),

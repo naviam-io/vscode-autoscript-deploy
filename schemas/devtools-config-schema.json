@@ -64,6 +64,11 @@
                     "type": "integer",
                     "default": 5
                 },
+                "compatibilityMode": {
+                    "description": "Allow deprecated script deployment features: inline scriptConfig messages, maxvars and properties, varname, onDeploy, onDeployScript, companion deploy sidecar scripts and predeploy files, manifest entries without a kind, and script deployment history",
+                    "type": "boolean",
+                    "default": false
+                },
                 "timeout": {
                     "description": "The time out connecting to Maximo in seconds",
                     "type": "integer",

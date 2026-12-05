@@ -47,6 +47,7 @@ const SYNONYM_FIELDS = {
     'deploy-schema.json': [
         '/definitions/action/properties/type',
         '/definitions/action/properties/useWith',
+        '/definitions/condition/properties/type',
         '/definitions/escalation/properties/escRefPoint/items/properties/intervalUom',
         '/definitions/integrationObject/properties/useWith',
         '/definitions/domain/properties/domainType',
@@ -179,23 +180,59 @@ describe('parseInternalValue', () => {
 });
 
 describe('the helpers the library shares', () => {
-    it('are the default export, assigned to NaviamAutoscriptLibrary', () => {
-        assert.deepStrictEqual(Object.keys(runLibrary(translator)).sort(), [
-            'applyOptionalValues',
+    it('exports only the public API on NaviamAutoscriptLibrary', () => {
+        const library = runLibrary(translator);
+        const exported = Object.keys(library).sort();
+        const expected = [
+            'ScriptError',
+            'adminStatus',
+            'applyDbConfig',
             'applyValues',
+            'dbConfigRequiresAdminMode',
+            'deployConfig',
+            'deployForm',
             'deployPresentationXml',
-            'handleSnapshotRequest',
+            'deployReport',
+            'deployScreen',
+            'deployScript',
+            'discardSnapshots',
+            'extractConfigObject',
+            'extractForm',
+            'extractReport',
+            'extractScreen',
+            'extractScriptConfig',
+            'getConfigMessages',
+            'getEsigStatus',
+            'getServerScriptSource',
+            'handleHttpRequest',
+            'isAdminModeOn',
+            'isConfiguring',
+            'isDbConfigRequired',
+            'listConfigObjects',
+            'listForms',
+            'listReports',
+            'listScreens',
+            'listSnapshots',
+            'runDeployScript',
+            'setAdminMode',
+            'setEsigStatus',
             'toExternalSynonymValue',
             'toInternalSynonymValue'
-        ]);
+        ];
+        assert.deepStrictEqual(exported, expected);
+        expected.forEach((name) => assert.strictEqual(typeof library[name], 'function', 'missing export: ' + name));
     });
 
     it('applyOptionalValues skips a null value and passes an access modifier through', () => {
-        const library = runLibrary(translator, { getMboSetInfo: () => ({ getMboValueInfo: () => ({}) }) });
         const calls = [];
-        const mbo = { getName: () => 'SIGOPTION', setValue: (...args) => calls.push(args), setValueNull: () => assert.fail('a null value is not written') };
+        const { applyOptionalValues } = loadScriptFunctions('resources/naviam.autoscript.library.js', ['applyOptionalValues'], {
+            setValue: (_mbo, field, value, accessModifier) => {
+                if (value === null) assert.fail('a null value is not written');
+                calls.push(typeof accessModifier === 'undefined' ? [field, value] : [field, value, accessModifier]);
+            }
+        });
 
-        library.applyOptionalValues(mbo, [
+        applyOptionalValues({}, [
             ['DESCRIPTION', 'Memo'],
             ['LANGCODE', null],
             ['APP', 'TESTACTION', 2]
@@ -259,56 +296,35 @@ describe('the helpers the library shares', () => {
     });
 });
 
-describe('toExternalSynonymValue in the deploy script', () => {
+describe('resolveSynonymValue in naviam.autoscript.legacy.js', () => {
     function ScriptError(reason, message) {
         this.reason = reason;
         this.message = message;
     }
 
-    function load(installed) {
-        const ScriptCache = { getInstance: () => ({ getScriptInfo: (name) => (installed && name === 'NAVIAM.AUTOSCRIPT.LIBRARY' ? {} : null) }) };
-        const ScriptDriverFactory = {
-            getInstance: () => ({
-                getScriptDriver: () => ({ runScript: (name, context) => context.put('NaviamAutoscriptLibrary', runLibrary(translator)) })
-            })
-        };
-        const HashMap = function () {
-            const map = new Map();
-            this.put = (key, value) => map.set(key, value);
-            this.get = (key) => map.get(key);
-        };
-        return loadScriptFunctions('resources/naviam.autoscript.deploy.js', ['runLibrary', 'library', 'toExternalSynonymValue'], {
-            HashMap,
-            LIBRARY_SCRIPT: 'NAVIAM.AUTOSCRIPT.LIBRARY',
-            ScriptCache,
-            ScriptDriverFactory,
+    function load() {
+        const lib = runLibrary(translator);
+        return loadScriptFunctions('resources/naviam.autoscript.legacy.js', ['resolveSynonymValue'], {
             ScriptError,
-            libraryExports: null
-        }).toExternalSynonymValue;
+            toExternalSynonymValue: lib.toExternalSynonymValue
+        }).resolveSynonymValue;
     }
 
     it('resolves through the library', () => {
-        const toExternalSynonymValue = load(true);
-        assert.strictEqual(toExternalSynonymValue('PROPSECURELEVEL', '!PUBLIC!', {}), 'OPENBAAR');
-        assert.strictEqual(toExternalSynonymValue('PROPSECURELEVEL', 'PUBLIC', {}), 'PUBLIC');
+        const resolveSynonymValue = load();
+        assert.strictEqual(resolveSynonymValue('PROPSECURELEVEL', '!PUBLIC!', {}), 'OPENBAAR');
+        assert.strictEqual(resolveSynonymValue('PROPSECURELEVEL', 'PUBLIC', {}), 'PUBLIC');
     });
 
     it('reports a value the library rejects as a ScriptError with the library message', () => {
         ['!OPEN!', '!PUBLIC'].forEach((value) => {
             assert.throws(
-                () => load(true)('PROPSECURELEVEL', value, {}),
+                () => load()('PROPSECURELEVEL', value, {}),
                 (error) =>
                     error instanceof ScriptError &&
                     error.reason === 'invalid_synonym_value' &&
                     error.message.startsWith('The value "' + value + '" is not valid.')
             );
         });
-    });
-
-    it('fails clearly when the library script is not installed', () => {
-        assert.throws(
-            () => load(false)('PROPSECURELEVEL', '!PUBLIC!', {}),
-            (error) => error instanceof ScriptError && error.reason === 'no_library_script'
-        );
     });
 });

@@ -46,7 +46,7 @@
                     ]
                 }
             ],
-            "sigOption": [
+            "signatureOptions": [
                 {
                     "optionName": "TESTOPT",
                     "description": "Integration test option",

@@ -13,7 +13,8 @@ export default class MaximoConfig {
         useSSL = true,
         context = 'maximo',
         allowUntrustedCerts = false,
-        configurationTimeout = 5000 * 60000, // 5 minutes
+        configurationTimeout = 5 * 60000,
+        compatibilityMode = false,
         connectTimeout = 5000,
         responseTimeout = 30000,
         lean = true,
@@ -38,6 +39,7 @@ export default class MaximoConfig {
         this.port = port;
         this.useSSL = useSSL;
         this.configurationTimeout = configurationTimeout;
+        this.compatibilityMode = Boolean(compatibilityMode);
         this.context = context;
         this.allowUntrustedCerts = allowUntrustedCerts;
         this.connectTimeout = connectTimeout;

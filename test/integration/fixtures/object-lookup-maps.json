@@ -1,0 +1,172 @@
+{
+    "productV1": {
+        "objects": [
+            {
+                "object": "NVTEST_LKPOBJ",
+                "description": "Lookup maps test",
+                "service": "ASSET",
+                "entity": "NVTEST_LKPOBJ",
+                "level": "!SYSTEM!",
+                "persistent": true,
+                "uniqueColumn": "NVTEST_LKPOBJID",
+                "class": "psdi.mbo.custapp.CustomMboSet",
+                "attributes": [
+                    {
+                        "attribute": "NVTEST_LKPOBJID",
+                        "description": "Unique identifier",
+                        "title": "Identifier",
+                        "type": "BIGINT",
+                        "required": true,
+                        "primaryColumn": 1,
+                        "searchType": "EXACT"
+                    },
+                    {
+                        "attribute": "NVTEST_SITEID",
+                        "description": "Site",
+                        "title": "Site",
+                        "type": "UPPER",
+                        "length": 8,
+                        "searchType": "WILDCARD"
+                    },
+                    {
+                        "attribute": "NVTEST_ASSETNUM",
+                        "description": "Asset",
+                        "title": "Asset",
+                        "type": "UPPER",
+                        "length": 25,
+                        "searchType": "WILDCARD",
+                        "lookupMaps": [
+                            {
+                                "targetAttribute": "NVTEST_ASSETNUM",
+                                "sourceObject": "ASSET",
+                                "sourceKey": "ASSETNUM",
+                                "sequence": 1,
+                                "allowNull": false
+                            },
+                            {
+                                "targetAttribute": "NVTEST_SITEID",
+                                "sourceObject": "ASSET",
+                                "sourceKey": "SITEID",
+                                "sequence": 2,
+                                "allowNull": true
+                            }
+                        ]
+                    }
+                ]
+            }
+        ]
+    },
+    "customerEdit": {
+        "objects": [
+            {
+                "object": "NVTEST_LKPOBJ",
+                "description": "Lookup maps test",
+                "attributes": [
+                    {
+                        "attribute": "NVTEST_ASSETNUM",
+                        "description": "Asset",
+                        "title": "Asset",
+                        "type": "UPPER",
+                        "length": 25,
+                        "searchType": "WILDCARD",
+                        "lookupMaps": [
+                            {
+                                "targetAttribute": "NVTEST_ASSETNUM",
+                                "sourceObject": "ASSET",
+                                "allowNull": true
+                            }
+                        ]
+                    }
+                ]
+            }
+        ]
+    },
+    "productV2": {
+        "objects": [
+            {
+                "object": "NVTEST_LKPOBJ",
+                "description": "Lookup maps test",
+                "attributes": [
+                    {
+                        "attribute": "NVTEST_ASSETNUM",
+                        "description": "Asset",
+                        "title": "Asset",
+                        "type": "UPPER",
+                        "length": 25,
+                        "searchType": "WILDCARD",
+                        "lookupMaps": [
+                            {
+                                "targetAttribute": "nvtest_assetnum",
+                                "sourceObject": "asset",
+                                "sourceKey": "ASSETNUM",
+                                "sequence": 5,
+                                "allowNull": false,
+                                "_retain": ["allowNull"]
+                            },
+                            {
+                                "_delete": true,
+                                "targetAttribute": "NVTEST_SITEID",
+                                "sourceObject": "ASSET"
+                            }
+                        ]
+                    }
+                ]
+            }
+        ]
+    },
+    "deleteAttribute": {
+        "objects": [
+            {
+                "object": "NVTEST_LKPOBJ",
+                "description": "Lookup maps test",
+                "attributes": [
+                    {
+                        "_delete": true,
+                        "attribute": "NVTEST_ASSETNUM"
+                    }
+                ]
+            }
+        ]
+    },
+    "withoutLookupMaps": {
+        "objects": [
+            {
+                "object": "NVTEST_LKPOBJ",
+                "description": "Lookup maps test",
+                "service": "ASSET",
+                "entity": "NVTEST_LKPOBJ",
+                "level": "!SYSTEM!",
+                "persistent": true,
+                "uniqueColumn": "NVTEST_LKPOBJID",
+                "class": "psdi.mbo.custapp.CustomMboSet",
+                "attributes": [
+                    {
+                        "attribute": "NVTEST_LKPOBJID",
+                        "description": "Unique identifier",
+                        "title": "Identifier",
+                        "type": "BIGINT",
+                        "required": true,
+                        "primaryColumn": 1,
+                        "searchType": "EXACT"
+                    },
+                    {
+                        "attribute": "NVTEST_SITEID",
+                        "description": "Site",
+                        "title": "Site",
+                        "type": "UPPER",
+                        "length": 8,
+                        "searchType": "WILDCARD"
+                    },
+                    {
+                        "attribute": "NVTEST_ASSETNUM",
+                        "description": "Asset",
+                        "title": "Asset",
+                        "type": "UPPER",
+                        "length": 25,
+                        "searchType": "WILDCARD"
+                    }
+                ]
+            }
+        ]
+    }
+}

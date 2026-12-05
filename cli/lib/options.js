@@ -30,6 +30,10 @@ const deploy = {
                 desc: 'The number of minutes to wait for a database configuration to complete, the default is 5.',
                 type: 'number'
             })
+            .option('compatibilityMode', {
+                desc: 'Allow deprecated script deployment features (inline scriptConfig messages, maxvars and properties, varname, onDeploy, onDeployScript, companion deploy sidecar scripts and predeploy files, manifest entries without a kind, and script deployment history), the default is false.',
+                type: 'boolean'
+            })
             .option('deleteAll', {
                 desc: 'Delete every script on the server that was not deployed from the directory. This is destructive and is refused if any file fails to deploy, the default is false.',
                 type: 'boolean'
@@ -101,6 +105,10 @@ const extract = {
             })
             .option('object', {
                 desc: 'The object whose attributes an attribute DBC extract lists.',
+                type: 'string'
+            })
+            .option('baseline', {
+                desc: 'The screen definition XML, relative to --directory, that a presentations extract compares the screen with.',
                 type: 'string'
             })
 };

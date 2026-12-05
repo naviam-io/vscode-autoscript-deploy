@@ -1,7 +1,20 @@
 /// <reference path="../../globals.d.ts" />
 /// <reference path="../../manage-facade.d.ts" />
 
-import { applyOptionalWritableValues, applyValues, close, requireKeys, setValue, toExternalSynonymValue, updateProgress, valueOrDefault } from '../core/util';
+import {
+    applyOptionalWritableValues,
+    applyValues,
+    close,
+    currentUserInfo,
+    listRecords,
+    requireKeys,
+    setValue,
+    SummaryItem,
+    toExternalSynonymValue,
+    updateProgress,
+    valueOrDefault,
+    withMboById
+} from '../core/util';
 import { applyRetainedValues, hasRetainDeclarations, retainIdentityOf } from '../core/retained-values';
 import { deleteSnapshot, readSnapshot, snapshotKey, writeSnapshot } from '../core/snapshot-store';
 import { captureExistingState } from '../core/capture';
@@ -13,12 +26,108 @@ var MboConstants = Java.type('psdi.mbo.MboConstants');
 /** The Maximo object an escalation snapshot is keyed by. */
 export const SNAPSHOT_OBJECT = 'ESCALATION';
 
+export function list(): SummaryItem[] {
+    return listRecords('ESCALATION', ['ESCALATION', 'DESCRIPTION'], 'ESCALATION');
+}
+
+export function extract(id: string | number): Record<string, any> | null {
+    return withMboById('ESCALATION', id, function (escalationMbo: psdi.mbo.MboRemote): Record<string, any> {
+        const escalation: Record<string, any> = {
+            escalation: escalationMbo.getString('ESCALATION'),
+            description: escalationMbo.getString('DESCRIPTION'),
+            objectName: escalationMbo.getString('OBJECTNAME'),
+            condition: escalationMbo.getString('CONDITION'),
+            active: escalationMbo.getBoolean('ACTIVE'),
+            schedule: escalationMbo.getString('SCHEDULE'),
+            cronTaskName: escalationMbo.getString('CRONTASKNAME'),
+            instanceName: escalationMbo.getString('INSTANCENAME'),
+            escStatusFlag: escalationMbo.getBoolean('ESCSTATUSFLAG')
+        };
+
+        if (!escalationMbo.isNull('ESCCALENDAR')) {
+            escalation.escCalendar = escalationMbo.getString('ESCCALENDAR');
+        }
+        if (!escalationMbo.isNull('ESCSHIFT')) {
+            escalation.escShift = escalationMbo.getString('ESCSHIFT');
+        }
+        if (!escalationMbo.isNull('ESCCALORGID')) {
+            escalation.escCalOrgId = escalationMbo.getString('ESCCALORGID');
+        }
+        if (!escalationMbo.isNull('SLANUM')) {
+            escalation.slaNum = escalationMbo.getString('SLANUM');
+        }
+        if (!escalationMbo.isNull('LANGCODE')) {
+            escalation.langCode = escalationMbo.getString('LANGCODE');
+        }
+        if (!escalationMbo.isNull('ORGID')) {
+            escalation.orgId = escalationMbo.getString('ORGID');
+        }
+        if (!escalationMbo.isNull('SITEID')) {
+            escalation.siteId = escalationMbo.getString('SITEID');
+        }
+
+        const escRefPointSet = escalationMbo.getMboSet('ESCREFPOINT');
+        let escRefPointMbo = escRefPointSet.moveFirst();
+        if (escRefPointMbo != null) {
+            escalation.escRefPoint = [];
+        }
+        while (escRefPointMbo != null) {
+            const refPoint: Record<string, any> = {
+                refPointNum: escRefPointMbo.getInt('REFPOINTNUM'),
+                repeat: escRefPointMbo.getBoolean('REPEAT')
+            };
+
+            if (!escRefPointMbo.isNull('EVENTATTRIBUTE')) {
+                refPoint.eventAttribute = escRefPointMbo.getString('EVENTATTRIBUTE');
+            }
+            if (!escRefPointMbo.isNull('ELAPSEDINTERVAL')) {
+                refPoint.elapsedInterval = escRefPointMbo.getDouble('ELAPSEDINTERVAL');
+            }
+            if (!escRefPointMbo.isNull('INTERVALUOM')) {
+                refPoint.intervalUom = escRefPointMbo.getString('INTERVALUOM');
+            }
+            if (!escRefPointMbo.isNull('EVENTCONDITION')) {
+                refPoint.eventCondition = escRefPointMbo.getString('EVENTCONDITION');
+            }
+            if (!escRefPointMbo.isNull('ACTION')) {
+                refPoint.action = escRefPointMbo.getString('ACTION');
+            }
+            if (!escRefPointMbo.isNull('CALCCALENDAR')) {
+                refPoint.calcCalendar = escRefPointMbo.getString('CALCCALENDAR');
+            }
+            if (!escRefPointMbo.isNull('CALCSHIFT')) {
+                refPoint.calcShift = escRefPointMbo.getString('CALCSHIFT');
+            }
+            if (!escRefPointMbo.isNull('CALCORGID')) {
+                refPoint.calcOrgId = escRefPointMbo.getString('CALCORGID');
+            }
+
+            const escNotificationSet = escRefPointMbo.getMboSet('ESCNOTIFICATION');
+            let escNotificationMbo = escNotificationSet.moveFirst();
+            if (escNotificationMbo != null) {
+                refPoint.escNotification = [];
+            }
+            while (escNotificationMbo != null) {
+                refPoint.escNotification.push({
+                    templateId: escNotificationMbo.getString('TEMPLATEID')
+                });
+                escNotificationMbo = escNotificationSet.moveNext();
+            }
+
+            escalation.escRefPoint.push(refPoint);
+            escRefPointMbo = escRefPointSet.moveNext();
+        }
+
+        return escalation;
+    });
+}
+
 export function process(escalation: MaximoEscalation): void {
     const maximo: psdi.server.MXServer = MXServer.getMXServer();
     const key = snapshotKey(SNAPSHOT_OBJECT, retainIdentityOf(escalation));
     let mboSet: psdi.mbo.MboSetRemote | null = null;
     try {
-        mboSet = maximo.getMboSet('ESCALATION', maximo.getSystemUserInfo());
+        mboSet = maximo.getMboSet('ESCALATION', currentUserInfo());
 
         if (escalation._delete) {
             updateProgress('Deleting escalation ' + escalation.escalation);
@@ -37,28 +146,22 @@ export function process(escalation: MaximoEscalation): void {
 }
 
 function deleteEscalation(mboSet: psdi.mbo.MboSetRemote, escalation: MaximoEscalation): void {
-    let mbo = findEscalation(mboSet, escalation.escalation);
-    if (!mbo) {
-        return;
-    }
-
-    mbo = deactivateEscalation(mboSet, mbo, escalation.escalation);
-    if (!mbo) {
-        return;
-    }
-
-    mbo.delete();
+    const mbo = findEscalation(mboSet, escalation.escalation);
+    if (!mbo) return;
+    const inactive = deactivateEscalation(mboSet, mbo, escalation.escalation);
+    if (!inactive) return;
+    inactive.delete();
     mboSet.save();
 }
 
 function addOrUpdateEscalation(mboSet: psdi.mbo.MboSetRemote, escalation: MaximoEscalation, key: string): void {
-    let mbo = findEscalation(mboSet, escalation.escalation);
+    const existing = findEscalation(mboSet, escalation.escalation);
 
     // Captured before the escalation is deactivated and its escalation points are deleted.
     if (hasRetainDeclarations(escalation)) {
         let snapshot = readSnapshot(key);
-        if (!snapshot && mbo) {
-            snapshot = captureExistingState('escalations', mbo.getUniqueIDValue());
+        if (!snapshot && existing) {
+            snapshot = captureExistingState('escalations', existing.getUniqueIDValue());
             if (!snapshot) {
                 throw Error(
                     'Escalation ' +
@@ -72,14 +175,13 @@ function addOrUpdateEscalation(mboSet: psdi.mbo.MboSetRemote, escalation: Maximo
         escalation = applyRetainedValues(escalation, snapshot ? new MaximoEscalation(snapshot) : null);
     }
 
-    if (!mbo) {
-        mbo = mboSet.add();
-    } else {
+    let mbo = existing;
+    if (mbo) {
         mbo = deactivateEscalation(mboSet, mbo, escalation.escalation);
-        if (!mbo) {
-            return;
-        }
+        if (!mbo) return;
         mbo = clearEscalationChildren(mboSet, mbo, escalation.escalation);
+    } else {
+        mbo = mboSet.add();
     }
 
     applyEscalationValues(mbo, escalation);
@@ -105,7 +207,7 @@ function activateEscalation(mboSet: psdi.mbo.MboSetRemote, escalation: MaximoEsc
     mboSet.save();
 }
 
-function deactivateEscalation(mboSet: psdi.mbo.MboSetRemote, mbo: psdi.mbo.MboRemote, escalationName: string): psdi.mbo.MboRemote {
+function deactivateEscalation(mboSet: psdi.mbo.MboSetRemote, mbo: psdi.mbo.MboRemote, escalationName: string): psdi.mbo.MboRemote | null {
     if (!mbo.getBoolean('ACTIVE')) {
         return mbo;
     }
@@ -115,7 +217,7 @@ function deactivateEscalation(mboSet: psdi.mbo.MboSetRemote, mbo: psdi.mbo.MboRe
     return findEscalation(mboSet, escalationName);
 }
 
-function findEscalation(mboSet: psdi.mbo.MboSetRemote, escalationName: string): psdi.mbo.MboRemote {
+function findEscalation(mboSet: psdi.mbo.MboSetRemote, escalationName: string): psdi.mbo.MboRemote | null {
     const sqlf = new SqlFormat('escalation = :1');
     sqlf.setObject(1, 'ESCALATION', 'ESCALATION', escalationName);
     mboSet.setWhere(sqlf.format());
@@ -127,7 +229,7 @@ function findEscalation(mboSet: psdi.mbo.MboSetRemote, escalationName: string): 
  * The escalation points are deleted and saved before the payload's are added, because Maximo checks
  * a new point's action and notifications against the saved rows.
  */
-function clearEscalationChildren(mboSet: psdi.mbo.MboSetRemote, mbo: psdi.mbo.MboRemote, escalationName: string): psdi.mbo.MboRemote {
+function clearEscalationChildren(mboSet: psdi.mbo.MboSetRemote, mbo: psdi.mbo.MboRemote, escalationName: string): psdi.mbo.MboRemote | null {
     mbo.getMboSet('ESCREFPOINT').deleteAll();
     mboSet.save();
     return findEscalation(mboSet, escalationName);

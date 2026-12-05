@@ -1,7 +1,21 @@
 /// <reference path="../../globals.d.ts" />
 /// <reference path="../../manage-facade.d.ts" />
 
-import { applyValues, applyWritableValues, arrayOrEmpty, booleanOrDefault, close, requireKeys, toExternalSynonymValue, updateProgress, valueOrDefault } from '../core/util';
+import {
+    applyValues,
+    applyWritableValues,
+    arrayOrEmpty,
+    booleanOrDefault,
+    close,
+    currentUserInfo,
+    listRecords,
+    requireKeys,
+    SummaryItem,
+    toExternalSynonymValue,
+    updateProgress,
+    valueOrDefault,
+    withMboById
+} from '../core/util';
 import { applyRetainedValues, hasRetainDeclarations, retainIdentityOf } from '../core/retained-values';
 import { deleteSnapshot, readSnapshot, snapshotKey, writeSnapshot } from '../core/snapshot-store';
 import { captureExistingState } from '../core/capture';
@@ -14,12 +28,77 @@ export type MaximoPropertyType = 'ALN' | 'INTEGER' | 'YORN';
 /** The Maximo object a property snapshot is keyed by. */
 export const SNAPSHOT_OBJECT = 'MAXPROP';
 
+export function list(): SummaryItem[] {
+    return listRecords('MAXPROP', ['PROPNAME', 'DESCRIPTION'], 'PROPNAME');
+}
+
+export function extract(id: string | number): Record<string, any> | null {
+    return withMboById('MAXPROP', id, function (maxProp: psdi.mbo.MboRemote): Record<string, any> {
+        const property: Record<string, any> = {
+            propName: maxProp.getString('PROPNAME'),
+            description: maxProp.getString('DESCRIPTION'),
+            propValue: maxProp.getString('DISPPROPVALUE')
+        };
+
+        if (!maxProp.isNull('DOMAINID')) {
+            property.domainId = maxProp.getString('DOMAINID');
+        }
+        if (maxProp.getBoolean('ENCRYPTED')) {
+            property.encrypted = true;
+        }
+        if (maxProp.getBoolean('GLOBALONLY')) {
+            property.globalOnly = true;
+        }
+        if (maxProp.getBoolean('INSTANCEONLY')) {
+            property.instanceOnly = true;
+        }
+        if (!maxProp.getBoolean('LIVEREFRESH')) {
+            property.liveRefresh = false;
+        }
+        if (maxProp.getBoolean('MASKED')) {
+            property.masked = true;
+        }
+        if (!maxProp.getBoolean('NULLSALLOWED')) {
+            property.nullsAllowed = false;
+        }
+        if (!maxProp.getBoolean('ONLINECHANGES')) {
+            property.onlineChanges = false;
+        }
+        if (!maxProp.isNull('MAXTYPE')) {
+            property.maxType = maxProp.getString('MAXTYPE');
+        }
+        if (!maxProp.isNull('SECURELEVEL')) {
+            property.secureLevel = maxProp.getString('SECURELEVEL');
+        }
+        if (!maxProp.isNull('MAXIMODEFAULT')) {
+            property.maximoDefault = maxProp.getString('MAXIMODEFAULT');
+        }
+
+        const instances: Array<Record<string, any>> = [];
+        const maxPropInstanceSet = maxProp.getMboSet('MAXPROPINSTANCE');
+        let maxPropInstance = maxPropInstanceSet.moveFirst();
+        while (maxPropInstance != null) {
+            instances.push({
+                serverName: maxPropInstance.getString('SERVERNAME'),
+                propValue: maxPropInstance.getString('DISPPROPVALUE'),
+                serverHost: maxPropInstance.getString('SERVERHOST')
+            });
+            maxPropInstance = maxPropInstanceSet.moveNext();
+        }
+        if (instances.length > 0) {
+            property.maxPropInstance = instances;
+        }
+
+        return property;
+    });
+}
+
 export function process(property: MaximoProperty): void {
     const maximo: psdi.server.MXServer = MXServer.getMXServer();
     const key = snapshotKey(SNAPSHOT_OBJECT, retainIdentityOf(property));
     let mboSet: psdi.mbo.MboSetRemote | null = null;
     try {
-        mboSet = maximo.getMboSet('MAXPROP', maximo.getSystemUserInfo());
+        mboSet = maximo.getMboSet('MAXPROP', currentUserInfo());
 
         if (property._delete) {
             updateProgress('Deleting property ' + property.propName);
@@ -39,10 +118,9 @@ export function process(property: MaximoProperty): void {
 
 function deleteProperty(mboSet: psdi.mbo.MboSetRemote, property: MaximoProperty): void {
     const mbo = findProperty(mboSet, property.propName);
-    if (mbo) {
-        mbo.delete();
-        mboSet.save();
-    }
+    if (!mbo) return;
+    mbo.delete();
+    mboSet.save();
 }
 
 function addOrUpdateProperty(mboSet: psdi.mbo.MboSetRemote, property: MaximoProperty, key: string): void {
@@ -77,10 +155,11 @@ function addOrUpdateProperty(mboSet: psdi.mbo.MboSetRemote, property: MaximoProp
     }
 }
 
-function findProperty(mboSet: psdi.mbo.MboSetRemote, propName: string): psdi.mbo.MboRemote {
+function findProperty(mboSet: psdi.mbo.MboSetRemote, propName: string): psdi.mbo.MboRemote | null {
     const sqlf = new SqlFormat('propname = :1');
     sqlf.setObject(1, 'MAXPROP', 'PROPNAME', propName);
     mboSet.setWhere(sqlf.format());
+    mboSet.reset();
     return mboSet.moveFirst();
 }
 

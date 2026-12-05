@@ -1,7 +1,18 @@
 /// <reference path="../../globals.d.ts" />
 /// <reference path="../../manage-facade.d.ts" />
 
-import { applyValues, close, requireKeys, setValue, updateProgress, valueOrDefault } from '../core/util';
+import {
+    applyValues,
+    close,
+    currentUserInfo,
+    listRecords,
+    requireKeys,
+    setValue,
+    SummaryItem,
+    updateProgress,
+    valueOrDefault,
+    withMboById
+} from '../core/util';
 import { applyRetainedValues, hasRetainDeclarations, retainIdentityOf } from '../core/retained-values';
 import { deleteSnapshot, readSnapshot, snapshotKey, writeSnapshot } from '../core/snapshot-store';
 import { captureExistingState } from '../core/capture';
@@ -14,12 +25,37 @@ export type MaximoLogLevel = 'DEBUG' | 'ERROR' | 'FATAL' | 'INFO' | 'WARN';
 /** The Maximo object a logger snapshot is keyed by. */
 export const SNAPSHOT_OBJECT = 'MAXLOGGER';
 
+export function list(): SummaryItem[] {
+    return listRecords('MAXLOGGER', ['LOGGER', 'LOGKEY'], 'LOGGER');
+}
+
+export function extract(id: string | number): Record<string, any> | null {
+    return withMboById('MAXLOGGER', id, function (maxLogger: psdi.mbo.MboRemote): Record<string, any> {
+        const logger: Record<string, any> = {
+            logger: maxLogger.getString('LOGGER'),
+            logKey: maxLogger.getString('LOGKEY'),
+            logLevel: maxLogger.getString('LOGLEVEL'),
+            active: maxLogger.getBoolean('ACTIVE')
+        };
+
+        const parentLogger = maxLogger.getMboSet('$parentlogger', 'MAXLOGGER', 'maxloggerid=:parentloggerid').moveFirst();
+        if (parentLogger != null) {
+            logger.parentLogKey = parentLogger.getString('LOGKEY');
+        }
+        if (!maxLogger.isNull('APPENDERS')) {
+            logger.appenders = maxLogger.getString('APPENDERS');
+        }
+
+        return logger;
+    });
+}
+
 export function process(logger: MaximoLogger): void {
     const maximo: psdi.server.MXServer = MXServer.getMXServer();
     const key = snapshotKey(SNAPSHOT_OBJECT, retainIdentityOf(logger));
     let mboSet: psdi.mbo.MboSetRemote | null = null;
     try {
-        mboSet = maximo.getMboSet('MAXLOGGER', maximo.getSystemUserInfo());
+        mboSet = maximo.getMboSet('MAXLOGGER', currentUserInfo());
 
         if (logger._delete) {
             updateProgress('Deleting logger ' + logger.logger);
@@ -38,12 +74,12 @@ export function process(logger: MaximoLogger): void {
 }
 
 function applyLogger(mboSet: psdi.mbo.MboSetRemote, logger: MaximoLogger, key: string): void {
-    const maxLogger = logger.parentLogKey ? findOrAddChildLogger(mboSet, logger) : findOrAddRootLogger(mboSet, logger);
+    const mbo = logger.parentLogKey ? findOrAddChildLogger(mboSet, logger) : findOrAddRootLogger(mboSet, logger);
 
     if (hasRetainDeclarations(logger)) {
         let snapshot = readSnapshot(key);
-        if (!snapshot && !maxLogger.toBeAdded()) {
-            snapshot = captureExistingState('loggers', maxLogger.getUniqueIDValue());
+        if (!snapshot && !mbo.toBeAdded()) {
+            snapshot = captureExistingState('loggers', mbo.getUniqueIDValue());
             if (!snapshot) {
                 throw Error(
                     'Logger ' + logger.logger + ' has an existing record whose state could not be captured, so its retained values cannot be preserved.'
@@ -55,7 +91,7 @@ function applyLogger(mboSet: psdi.mbo.MboSetRemote, logger: MaximoLogger, key: s
         logger = applyRetainedValues(logger, snapshot ? new MaximoLogger(snapshot) : null);
     }
 
-    applyLoggerValues(maxLogger, logger);
+    applyLoggerValues(mbo, logger);
     mboSet.save();
     applyLoggingSettings();
 }
@@ -69,10 +105,9 @@ function deleteLogger(mboSet: psdi.mbo.MboSetRemote, logger: MaximoLogger): void
         mbo = findRootLogger(mboSet, logger);
     }
 
-    if (mbo) {
-        deactivateAndDelete(mbo);
-        mboSet.save();
-    }
+    if (!mbo) return;
+    deactivateAndDelete(mbo);
+    mboSet.save();
 }
 
 /**
@@ -104,16 +139,16 @@ function findRootLogger(mboSet: psdi.mbo.MboSetRemote, logger: MaximoLogger): ps
 }
 
 function findOrAddRootLogger(mboSet: psdi.mbo.MboSetRemote, logger: MaximoLogger): psdi.mbo.MboRemote {
-    const existingLogger = findRootLogger(mboSet, logger);
-    if (existingLogger) {
-        return existingLogger;
+    const existing = findRootLogger(mboSet, logger);
+    if (existing) {
+        return existing;
     }
 
-    const maxLogger = mboSet.add();
-    maxLogger.setValue('LOGGER', logger.logger);
-    maxLogger.setValue('LOGKEY', logger.logKey || 'log4j.logger.maximo.' + logger.logger);
+    const mbo = mboSet.add();
+    mbo.setValue('LOGGER', logger.logger);
+    mbo.setValue('LOGKEY', logger.logKey || 'log4j.logger.maximo.' + logger.logger);
 
-    return maxLogger;
+    return mbo;
 }
 
 function findOrAddChildLogger(mboSet: psdi.mbo.MboSetRemote, logger: MaximoLogger): psdi.mbo.MboRemote {
@@ -125,20 +160,19 @@ function findOrAddChildLogger(mboSet: psdi.mbo.MboSetRemote, logger: MaximoLogge
     }
 
     const children = parent.getMboSet('CHILDLOGGERS');
-    const existingChild = findChildLogger(children, logger.logger);
-    let maxLogger;
-    if (!existingChild) {
-        // The LOGKEY for child loggers is automatically generated by the system, so we should not need to set it here.
-        maxLogger = children.add();
-        maxLogger.setValue('LOGGER', logger.logger);
-    } else {
-        maxLogger = existingChild;
+    const existing = findChildLogger(children, logger.logger);
+    if (existing) {
+        return existing;
     }
 
-    return maxLogger;
+    // The LOGKEY for child loggers is generated by the system.
+    const mbo = children.add();
+    mbo.setValue('LOGGER', logger.logger);
+
+    return mbo;
 }
 
-function findLoggerByLogKey(mboSet: psdi.mbo.MboSetRemote, logKey: string): psdi.mbo.MboRemote {
+function findLoggerByLogKey(mboSet: psdi.mbo.MboSetRemote, logKey: string): psdi.mbo.MboRemote | null {
     const sqlf = new SqlFormat('logkey = :1');
     sqlf.setObject(1, 'MAXLOGGER', 'LOGKEY', logKey);
     mboSet.setWhere(sqlf.format());
@@ -146,7 +180,7 @@ function findLoggerByLogKey(mboSet: psdi.mbo.MboSetRemote, logKey: string): psdi
     return mboSet.moveFirst();
 }
 
-function findChildLogger(mboSet: psdi.mbo.MboSetRemote, loggerName: string): psdi.mbo.MboRemote {
+function findChildLogger(mboSet: psdi.mbo.MboSetRemote, loggerName: string): psdi.mbo.MboRemote | null {
     let mbo = mboSet.moveFirst();
 
     while (mbo) {

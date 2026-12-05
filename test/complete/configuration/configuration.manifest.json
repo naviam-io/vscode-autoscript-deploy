@@ -9,9 +9,14 @@
         { "kind": "configuration", "path": "cron-task.json" },
         { "kind": "configuration", "path": "escalation.json" },
         { "kind": "configuration", "path": "query.json" },
+        { "kind": "configuration", "path": "variable.json" },
+        { "kind": "configuration", "path": "condition.json" },
         { "kind": "configuration", "path": "end-point.json" },
         { "kind": "configuration", "path": "publish-channel.json" },
         { "kind": "configuration", "path": "enterprise-service.json" },
-        { "kind": "configuration", "path": "external-system.json" }
+        { "kind": "configuration", "path": "external-system.json" },
+        { "kind": "configuration", "path": "application.json" },
+        { "kind": "configuration", "path": "security-group.json" },
+        { "kind": "configuration", "path": "service-authorization.json" }
     ]
 }

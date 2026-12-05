@@ -59,5 +59,7 @@ declare namespace Java {
 /**
  * Global variables that may be provided by the Nashorn/Maximo environment
  */
-declare function javaType<T>(className: string): T;
+declare function javaType<T = any>(className: string): T;
+declare function load(script: string): any;
+declare function parse(source: string): any;
 declare var result: any;

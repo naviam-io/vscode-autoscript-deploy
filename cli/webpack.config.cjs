@@ -27,7 +27,7 @@ class CopyResourcesPlugin {
 
 module.exports = {
     mode: 'production',
-    target: 'node20',
+    target: 'node22',
     entry: path.resolve(__dirname, 'index.js'),
     output: {
         path: OUTPUT,
@@ -57,5 +57,9 @@ module.exports = {
     optimization: {
         minimize: false
     },
-    plugins: [new webpack.BannerPlugin({ banner: '#!/usr/bin/env node', raw: true }), new CopyResourcesPlugin()]
+    plugins: [
+        new webpack.BannerPlugin({ banner: '#!/usr/bin/env node', raw: true }),
+        new webpack.DefinePlugin({ __MDT_VERSION__: JSON.stringify(require('../package.json').version) }),
+        new CopyResourcesPlugin()
+    ]
 };

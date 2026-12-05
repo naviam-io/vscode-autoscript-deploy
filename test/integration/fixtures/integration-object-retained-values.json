@@ -7,7 +7,7 @@
                 "useWith": "!INTEGRATION!",
                 "useOSSecurity": true,
                 "authApp": "NVTEST_RETAINIO",
-                "_retain": ["searchAttrs", "maxIntObjDetail", "sigOption", "osOSLCAction", "queryTemplate"],
+                "_retain": ["searchAttrs", "maxIntObjDetail", "signatureOptions", "osOSLCAction", "queryTemplate"],
                 "maxIntObjDetail": [
                     {
                         "objectName": "ASSET",
@@ -27,7 +27,7 @@
                         "objectOrder": 1
                     }
                 ],
-                "sigOption": [
+                "signatureOptions": [
                     {
                         "optionName": "NVTESTPROD",
                         "description": "Product option, release 1",
@@ -102,7 +102,7 @@
                         "objectOrder": 1
                     }
                 ],
-                "sigOption": [
+                "signatureOptions": [
                     {
                         "optionName": "NVTESTPROD",
                         "description": "Customer option"
@@ -152,7 +152,7 @@
                 "useWith": "!INTEGRATION!",
                 "useOSSecurity": true,
                 "authApp": "NVTEST_RETAINIO",
-                "_retain": ["searchAttrs", "maxIntObjDetail", "sigOption", "osOSLCAction", "queryTemplate"],
+                "_retain": ["searchAttrs", "maxIntObjDetail", "signatureOptions", "osOSLCAction", "queryTemplate"],
                 "maxIntObjDetail": [
                     {
                         "objectName": "ASSET",
@@ -166,7 +166,7 @@
                         "_retain": ["skipKeyUpdate", "maxIntObjCols"]
                     }
                 ],
-                "sigOption": [
+                "signatureOptions": [
                     {
                         "optionName": "NVTESTPROD",
                         "description": "Product option, release 2",
@@ -241,7 +241,7 @@
                         "objectOrder": 1
                     }
                 ],
-                "sigOption": [
+                "signatureOptions": [
                     {
                         "optionName": "NVTESTPROD",
                         "description": "Customer option"
@@ -305,7 +305,7 @@
                         "_retain": ["skipKeyUpdate", "maxIntObjCols"]
                     }
                 ],
-                "sigOption": [
+                "signatureOptions": [
                     {
                         "optionName": "NVTESTPROD",
                         "description": "Product option, release 2",

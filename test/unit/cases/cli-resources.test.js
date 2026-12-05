@@ -41,11 +41,11 @@ describe('CLI resources directory', () => {
 describe('MaximoClient resource reading', () => {
     it('reads scripts from the configured resources directory', () => {
         const resourcesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cli-resources-'));
-        fs.writeFileSync(path.join(resourcesDir, 'naviam.autoscript.store.js'), 'store source');
+        fs.writeFileSync(path.join(resourcesDir, 'naviam.autoscript.legacy.js'), 'legacy source');
 
         const client = new MaximoClient(new MaximoConfig({ host: 'maximo.example.com', apiKey: 'x', resourcesDir }));
 
-        assert.strictEqual(client._readResource('naviam.autoscript.store.js'), 'store source');
+        assert.strictEqual(client._readResource('naviam.autoscript.legacy.js'), 'legacy source');
     });
 
     it('refuses to construct a client without a resources directory', () => {

@@ -1,7 +1,7 @@
 /// <reference path="../../globals.d.ts" />
 /// <reference path="../../manage-facade.d.ts" />
 
-import { close, requireKeys, setValue, toExternalSynonymValue, updateProgress, valueOrDefault } from '../core/util';
+import { close, currentUserInfo, listRecords, recordsByKey, requireKeys, setValue, SummaryItem, toExternalSynonymValue, updateProgress, valueOrDefault, withMboById } from '../core/util';
 import { applyRetainedValues, hasRetainDeclarations, retainIdentityOf } from '../core/retained-values';
 import { deleteSnapshot, readSnapshot, snapshotKey, writeSnapshot } from '../core/snapshot-store';
 import { captureExistingState } from '../core/capture';
@@ -13,13 +13,63 @@ var MboConstants = Java.type('psdi.mbo.MboConstants');
 /** The Maximo object a cron task snapshot is keyed by. */
 export const SNAPSHOT_OBJECT = 'CRONTASKDEF';
 
+export function list(): SummaryItem[] {
+    return listRecords('CRONTASKDEF', ['CRONTASKNAME', 'DESCRIPTION'], 'CRONTASKNAME');
+}
+
+export function extract(id: string | number): Record<string, any> | null {
+    return withMboById('CRONTASKDEF', id, function (cronTaskDef: psdi.mbo.MboRemote): Record<string, any> {
+        const cronTask: Record<string, any> = {
+            cronTaskName: cronTaskDef.getString('CRONTASKNAME'),
+            description: cronTaskDef.getString('DESCRIPTION'),
+            className: cronTaskDef.getString('CLASSNAME'),
+            accessLevel: cronTaskDef.getString('ACCESSLEVEL')
+        };
+
+        const cronTaskInstanceSet = cronTaskDef.getMboSet('CRONTASKINSTANCE');
+        let cronTaskInstance = cronTaskInstanceSet.moveFirst();
+        if (cronTaskInstance != null) {
+            cronTask.cronTaskInstance = [];
+        }
+        while (cronTaskInstance != null) {
+            const instance: Record<string, any> = {
+                instanceName: cronTaskInstance.getString('INSTANCENAME'),
+                description: cronTaskInstance.getString('DESCRIPTION'),
+                schedule: cronTaskInstance.getString('SCHEDULE'),
+                active: cronTaskInstance.getBoolean('ACTIVE'),
+                keepHistory: cronTaskInstance.getBoolean('KEEPHISTORY'),
+                runAsUserId: cronTaskInstance.getString('RUNASUSERID'),
+                maxHistory: cronTaskInstance.getInt('MAXHISTORY')
+            };
+
+            const cronTaskParamsSet = cronTaskInstance.getMboSet('PARAMETER');
+            let cronTaskParam = cronTaskParamsSet.moveFirst();
+            if (cronTaskParam != null) {
+                instance.cronTaskParam = [];
+            }
+            while (cronTaskParam != null) {
+                instance.cronTaskParam.push({
+                    parameter: cronTaskParam.getString('PARAMETER'),
+                    value: cronTaskParam.getString('VALUE')
+                });
+                cronTaskParam = cronTaskParamsSet.moveNext();
+            }
+
+            cronTask.cronTaskInstance.push(instance);
+            cronTaskInstance = cronTaskInstanceSet.moveNext();
+        }
+
+        return cronTask;
+    });
+}
+
 
 export function process(cronTask: MaximoCronTask): void {
     const maximo: psdi.server.MXServer = MXServer.getMXServer();
     const key = snapshotKey(SNAPSHOT_OBJECT, retainIdentityOf(cronTask));
     let mboSet: psdi.mbo.MboSetRemote | null = null;
     try {
-        mboSet = maximo.getMboSet('CRONTASKDEF', maximo.getSystemUserInfo());
+        mboSet = maximo.getMboSet('CRONTASKDEF', currentUserInfo());
 
         if (cronTask._delete) {
             updateProgress('Deleting cron task ' + cronTask.cronTaskName);
@@ -39,10 +89,7 @@ export function process(cronTask: MaximoCronTask): void {
 
 function deleteCronTask(mboSet: psdi.mbo.MboSetRemote, cronTask: MaximoCronTask): void {
     const mbo = findCronTask(mboSet, cronTask.cronTaskName);
-    if (!mbo) {
-        return;
-    }
-
+    if (!mbo) return;
     const cronTaskInstanceSet = mbo.getMboSet('CRONTASKINSTANCE');
     let instance = cronTaskInstanceSet.moveFirst();
     while (instance) {
@@ -55,7 +102,6 @@ function deleteCronTask(mboSet: psdi.mbo.MboSetRemote, cronTask: MaximoCronTask)
     mboSet.save();
 
     setCronTaskWhere(mboSet, cronTask.cronTaskName);
-    mboSet.reset();
     mboSet.deleteAll();
     mboSet.save();
 }
@@ -85,7 +131,7 @@ function addOrUpdateCronTask(mboSet: psdi.mbo.MboSetRemote, cronTask: MaximoCron
     mboSet.save();
 }
 
-function findCronTask(mboSet: psdi.mbo.MboSetRemote, cronTaskName: string): psdi.mbo.MboRemote {
+function findCronTask(mboSet: psdi.mbo.MboSetRemote, cronTaskName: string): psdi.mbo.MboRemote | null {
     setCronTaskWhere(mboSet, cronTaskName);
     return mboSet.moveFirst();
 }
@@ -94,6 +140,7 @@ function setCronTaskWhere(mboSet: psdi.mbo.MboSetRemote, cronTaskName: string): 
     const sqlf = new SqlFormat('crontaskname = :1');
     sqlf.setObject(1, 'CRONTASKDEF', 'CRONTASKNAME', cronTaskName);
     mboSet.setWhere(sqlf.format());
+    mboSet.reset();
 }
 
 function removeExistingCronTaskForReplace(mboSet: psdi.mbo.MboSetRemote, mbo: psdi.mbo.MboRemote, cronTaskName: string): void {
@@ -110,7 +157,6 @@ function removeExistingCronTaskForReplace(mboSet: psdi.mbo.MboSetRemote, mbo: ps
     setValue(mbo, 'ACCESSLEVEL', toExternalSynonymValue('CRONACCESS', '!FULL!', mbo), MboConstants.NOACCESSCHECK);
     mboSet.save();
     setCronTaskWhere(mboSet, cronTaskName);
-    mboSet.reset();
     mboSet.deleteAll();
     mboSet.save();
     mboSet.reset();
@@ -170,15 +216,12 @@ function deleteWritableCronTaskInstances(mboSet: psdi.mbo.MboSetRemote): string[
 }
 
 function applyCronTaskParams(mbo: psdi.mbo.MboRemote, instance: MaximoCronTaskInstance): void {
-    const cronTaskParamSet = mbo.getMboSet('PARAMETER');
+    const params = recordsByKey(mbo.getMboSet('PARAMETER'), (param) => param.getString('PARAMETER'));
 
     instance.cronTaskParam.forEach(function (param: MaximoCronTaskParam): void {
-        let paramMbo = cronTaskParamSet.moveFirst();
-        while (paramMbo) {
-            if (paramMbo.getString('PARAMETER') === param.parameter) {
-                setValue(paramMbo, 'VALUE', param.value);
-            }
-            paramMbo = cronTaskParamSet.moveNext();
+        const paramMbo = params.get(param.parameter);
+        if (paramMbo) {
+            setValue(paramMbo, 'VALUE', param.value);
         }
     });
 }

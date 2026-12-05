@@ -45,6 +45,7 @@ const models = loadScriptFunctions(
         'MaximoEscalationNotification',
         'MaximoObject',
         'MaximoAttribute',
+        'LookupMap',
         'Relationship',
         'Index',
         'Column',
@@ -54,12 +55,24 @@ const models = loadScriptFunctions(
         'MaximoIntegrationObjectAlias',
         'MaximoObjectApplicationAuth',
         'MaximoSignatureOption',
+        'MaximoApplicationSignatureOption',
+        'MaximoConditionalPropertyGroup',
+        'MaximoConditionalPropertyCondition',
+        'MaximoConditionalPropertyValue',
         'MaximoOSLCAction',
         'MaximoOSLCQuery',
         'MaximoQueryTemplate',
         'MaximoQueryTemplateAttribute',
         'MaximoEndPoint',
         'MaximoEndPointProperty',
+        'MaximoVariable',
+        'MaximoVariableValue',
+        'normalizeScope',
+        'MaximoCondition',
+        'MaximoServiceAuthorization',
+        'MaximoSecurityGroup',
+        'MaximoSecurityGroupApplicationAuthorization',
+        'MaximoSecurityGroupDataRestriction',
         'MaximoPublishChannel',
         'MaximoEnterpriseService',
         'MaximoIntegrationControl',
@@ -82,7 +95,9 @@ const models = loadScriptFunctions(
         'MaximoProcessingRuleColumn',
         'validateIntegrationObjectInput',
         'validateIntegrationObjectDetails',
-        'validateSignatureOptions',
+        'signatureOptionsOf',
+        'MaximoApplication',
+        'MaximoDocumentFolder',
         'validateOSLCActions',
         'validateOSLCQueries',
         'validateQueryTemplates',
@@ -105,6 +120,16 @@ const models = loadScriptFunctions(
  * schema node is reached exactly once and its assertions are named for the branch they came from.
  */
 const RETAIN_CONTRACTS = [
+    {
+        definition: 'application',
+        levels: [
+            { label: 'application', model: models.MaximoApplication, sample: { app: 'APP' } },
+            { label: 'application.signatureOptions', collection: 'signatureOptions', model: models.MaximoApplicationSignatureOption, sample: { optionName: 'OPTION' } },
+            { label: 'application.signatureOptions.conditionalProperties', collection: 'conditionalProperties', model: models.MaximoConditionalPropertyGroup, sample: { groupName: 'GROUP' } },
+            { label: 'application.signatureOptions.conditionalProperties.conditions', collection: 'conditions', model: models.MaximoConditionalPropertyCondition, sample: { conditionNum: 'CONDITION' } },
+            { label: 'application.signatureOptions.conditionalProperties.conditions.properties', collection: 'properties', model: models.MaximoConditionalPropertyValue, sample: { property: 'inputmode' } }
+        ]
+    },
     {
         definition: 'cronTask',
         levels: [
@@ -224,6 +249,38 @@ const RETAIN_CONTRACTS = [
         levels: [{ label: 'logger', model: models.MaximoLogger, sample: { logger: 'example' } }]
     },
     {
+        definition: 'variable',
+        levels: [
+            { label: 'variable', model: models.MaximoVariable, sample: { varName: 'EXAMPLE', varType: 'SYSTEM' } },
+            { label: 'variable.values', collection: 'values', model: models.MaximoVariableValue }
+        ]
+    },
+    {
+        definition: 'condition',
+        levels: [{ label: 'condition', model: models.MaximoCondition, sample: { conditionNum: 'EXAMPLE' } }]
+    },
+    {
+        definition: 'serviceAuthorization',
+        levels: [
+            {
+                label: 'serviceAuthorization',
+                model: models.MaximoServiceAuthorization,
+                sample: { serviceName: 'EXAMPLE', methodName: 'example' }
+            }
+        ]
+    },
+    {
+        definition: 'securityGroup',
+        levels: [
+            { label: 'securityGroup', model: models.MaximoSecurityGroup, sample: { groupName: 'EXAMPLE' } },
+            { label: 'securityGroup.applicationAuthorizations', collection: 'applicationAuthorizations', model: models.MaximoSecurityGroupApplicationAuthorization, sample: { app: 'APP', optionName: 'READ' } }
+        ]
+    },
+    {
+        definition: 'securityGroup',
+        levels: [{ label: 'securityGroup.dataRestrictions', collection: 'dataRestrictions', model: models.MaximoSecurityGroupDataRestriction, sample: { objectName: 'ASSET', type: 'ROW', restriction: 'QUALIFIED' } }]
+    },
+    {
         definition: 'action',
         levels: [{ label: 'action', model: models.MaximoAction, sample: { action: 'EXAMPLE' } }]
     },
@@ -238,7 +295,8 @@ const RETAIN_CONTRACTS = [
         definition: 'maximoObject',
         levels: [
             { label: 'object', model: models.MaximoObject, sample: { object: 'EXAMPLE' } },
-            { label: 'object.attributes', collection: 'attributes', model: models.MaximoAttribute }
+            { label: 'object.attributes', collection: 'attributes', model: models.MaximoAttribute },
+            { label: 'object.attributes.lookupMaps', collection: 'lookupMaps', model: models.LookupMap }
         ]
     },
     {
@@ -262,7 +320,7 @@ const RETAIN_CONTRACTS = [
     },
     {
         definition: 'integrationObject',
-        levels: [{ label: 'integrationObject.sigOption', collection: 'sigOption', model: models.MaximoSignatureOption }]
+        levels: [{ label: 'integrationObject.signatureOptions', collection: 'signatureOptions', model: models.MaximoSignatureOption, sample: { optionName: 'OPTION' } }]
     },
     {
         definition: 'integrationObject',
@@ -281,19 +339,31 @@ const RETAIN_CONTRACTS = [
     }
 ];
 
+// A collection may narrow a shared definition with allOf: the definition and a "not required" list.
+function resolve(items) {
+    const ref = items.$ref || (items.allOf && items.allOf[0].$ref);
+    return ref ? schema.definitions[ref.split('/').pop()] : items;
+}
+
+function excludedOf(collection) {
+    const narrowing = collection && collection.items.allOf && collection.items.allOf.find((part) => part.not);
+    return narrowing ? narrowing.not.required : [];
+}
+
 function schemaNodesOf(contract) {
     let node = schema.definitions[contract.definition];
     assert.ok(node, 'schema has no definition named ' + contract.definition);
 
     return contract.levels.map((level) => {
+        let collection;
         if (level.collection) {
-            const collection = node.properties[level.collection];
+            collection = node.properties[level.collection];
             assert.ok(collection, 'schema has no property named ' + level.collection);
             assert.ok(collection.items, level.collection + ' is not an array of objects in the schema');
-            node = collection.items;
+            node = resolve(collection.items);
         }
 
-        return { label: level.label, model: level.model, sample: level.sample, schema: node };
+        return { label: level.label, model: level.model, sample: level.sample, schema: node, excluded: excludedOf(collection) };
     });
 }
 
@@ -308,8 +378,9 @@ function propertiesOf(model, sample) {
 
 describe('retain schema consistency', () => {
     RETAIN_CONTRACTS.forEach((contract) => {
-        schemaNodesOf(contract).forEach(({ label, model, sample, schema: node }) => {
-            const declared = node.properties._retain;
+        schemaNodesOf(contract).forEach(({ label, model, sample, schema: node, excluded }) => {
+            const retain = node.properties._retain;
+            const declared = retain && { items: { enum: retain.items.enum.filter((name) => excluded.indexOf(name) === -1) } };
 
             it(label + ' offers retainable properties at all', () => {
                 assert.ok(declared, label + ' is missing _retain in the schema');
@@ -376,6 +447,9 @@ describe('object schema', () => {
             assert.deepStrictEqual(names(current.properties[collection].items), names(legacy.properties[collection].items), collection);
             assert.ok(!legacy.properties[collection].items.properties._retain, collection + ' offers _retain in the pre-deployment schema');
         });
+        const lookupMaps = (node) => node.properties.attributes.items.properties.lookupMaps.items;
+        assert.deepStrictEqual(names(lookupMaps(current)), names(lookupMaps(legacy)), 'lookupMaps');
+        assert.ok(!lookupMaps(legacy).properties._retain, 'lookupMaps offers _retain in the pre-deployment schema');
         assert.ok(!legacy.properties._retain, 'the pre-deployment schema offers _retain');
     });
 });

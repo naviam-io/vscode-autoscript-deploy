@@ -1,0 +1,23 @@
+{
+    "conditions": [
+        {
+            "conditionNum": "NVTEST_CEXPR",
+            "type": "!EXPRESSION!",
+            "description": "Expression condition test",
+            "expression": "status = 'APPR'",
+            "noCaching": true
+        },
+        {
+            "conditionNum": "NVTEST_CCLS",
+            "type": "!CLASS!",
+            "description": "Class condition test",
+            "className": "psdi.app.system.IsThereSelectedMboCondition",
+            "noCaching": false
+        },
+        {
+            "conditionNum": "NVTEST_CNULL",
+            "type": "!EXPRESSION!",
+            "expression": "1=1"
+        }
+    ]
+}

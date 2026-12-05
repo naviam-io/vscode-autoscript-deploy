@@ -6,18 +6,25 @@ import {
     applyValues,
     applyWritableValues,
     arrayOrEmpty,
+    attributeExists,
     booleanOrDefault,
     close,
+    currentUserInfo,
+    listRecords,
     rejectDuplicates,
     requireKeys,
     setValue,
+    SummaryItem,
     toExternalSynonymValue,
     updateProgress,
-    valueOrDefault
+    updateWarning,
+    valueOrDefault,
+    withMboById
 } from '../core/util';
 import { applyRetainedValues, hasRetainDeclarations, retainIdentityOf } from '../core/retained-values';
 import { deleteSnapshot, readSnapshot, snapshotKey, writeSnapshot } from '../core/snapshot-store';
 import { captureExistingState } from '../core/capture';
+import { extractSignatureOptions, MaximoSignatureOption, MaximoSignatureOptionInput, applySignatureOptions } from './signature-options';
 
 var MXServer = Java.type('psdi.server.MXServer');
 var SqlFormat = Java.type('psdi.mbo.SqlFormat');
@@ -26,12 +33,290 @@ var MboConstants = Java.type('psdi.mbo.MboConstants');
 /** The Maximo object an integration object snapshot is keyed by. */
 export const SNAPSHOT_OBJECT = 'MAXINTOBJECT';
 
+export function list(): SummaryItem[] {
+    return listRecords('MAXINTOBJECT', ['INTOBJECTNAME', 'DESCRIPTION'], 'INTOBJECTNAME');
+}
+
+export function extract(id: string | number): Record<string, any> | null {
+    return withMboById('MAXINTOBJECT', id, function (maxIntObject: psdi.mbo.MboRemote): Record<string, any> {
+        const intObject: Record<string, any> = {
+            intObjectName: maxIntObject.getString('INTOBJECTNAME'),
+            description: maxIntObject.getString('DESCRIPTION'),
+            useWith: maxIntObject.getString('USEWITH')
+        };
+
+        if (maxIntObject.getBoolean('QUERYONLY')) {
+            intObject.queryOnly = true;
+        }
+        if (maxIntObject.getBoolean('FLATSUPPORTED')) {
+            intObject.flatSupported = true;
+        }
+        if (maxIntObject.getBoolean('LOADQUERYFROMAPP')) {
+            intObject.loadQueryFromApp = true;
+        }
+        if (maxIntObject.getBoolean('USEOSSECURITY')) {
+            intObject.useOSSecurity = true;
+        }
+        if (maxIntObject.getBoolean('SELFREFERENCING')) {
+            intObject.selfReferencing = true;
+        }
+        if (!maxIntObject.isNull('AUTHAPP')) {
+            intObject.authApp = maxIntObject.getString('AUTHAPP');
+        }
+        if (!maxIntObject.isNull('DEFCLASS')) {
+            intObject.defClass = maxIntObject.getString('DEFCLASS');
+        }
+        if (!maxIntObject.isNull('PROCCLASS')) {
+            intObject.procClass = maxIntObject.getString('PROCCLASS');
+        }
+        if (!maxIntObject.isNull('SEARCHATTRS')) {
+            intObject.searchAttrs = maxIntObject.getString('SEARCHATTRS');
+        }
+        if (!maxIntObject.isNull('RESTRICTWHERE')) {
+            intObject.restrictWhere = maxIntObject.getString('RESTRICTWHERE');
+        }
+        if (!maxIntObject.isNull('MODULE')) {
+            intObject.module = maxIntObject.getString('MODULE');
+        }
+        if (attributeExists('MAXINTOBJECT', 'AUTOPAGINGTHRESHOLD') && maxIntObject.getInt('AUTOPAGINGTHRESHOLD') !== -1) {
+            intObject.autoPagingThreshold = maxIntObject.getInt('AUTOPAGINGTHRESHOLD');
+        }
+
+        const maxIntObjDetailSet = maxIntObject.getMboSet('MAXINTOBJDETAIL');
+        maxIntObjDetailSet.setOrderBy('PROCESSORDER');
+        maxIntObjDetailSet.reset();
+        let maxIntObjDetail = maxIntObjDetailSet.moveFirst();
+        if (maxIntObjDetail != null) {
+            intObject.maxIntObjDetail = [];
+        }
+
+        while (maxIntObjDetail != null) {
+            const intObjDetail: Record<string, any> = {
+                objectName: maxIntObjDetail.getString('OBJECTNAME')
+            };
+
+            if (!maxIntObjDetail.isNull('ALTKEY')) {
+                intObjDetail.altKey = maxIntObjDetail.getString('ALTKEY');
+            }
+            if (maxIntObjDetail.getBoolean('EXCLUDEBYDEFAULT')) {
+                intObjDetail.excludeByDefault = true;
+            }
+            if (maxIntObjDetail.getBoolean('SKIPKEYUPDATE')) {
+                intObjDetail.skipKeyUpdate = true;
+            }
+            if (!maxIntObjDetail.getBoolean('EXCLUDEPARENTKEY')) {
+                intObjDetail.excludeParentKey = false;
+            }
+            if (!maxIntObjDetail.getBoolean('DELETEONCREATE')) {
+                intObjDetail.deleteOnCreate = false;
+            }
+            if (maxIntObjDetail.getBoolean('PROPAGATEEVENT')) {
+                intObjDetail.propagateEvent = true;
+            }
+            if (maxIntObjDetail.getBoolean('INVOKEEXECUTE')) {
+                intObjDetail.invokeExecute = true;
+            }
+            if (!maxIntObjDetail.isNull('FDRESOURCE')) {
+                intObjDetail.fdResource = maxIntObjDetail.getString('FDRESOURCE');
+            }
+            if (!maxIntObjDetail.isNull('PARENTOBJNAME')) {
+                intObjDetail.parentObjName = maxIntObjDetail.getString('PARENTOBJNAME');
+            }
+            if (!maxIntObjDetail.isNull('RELATION')) {
+                intObjDetail.relation = maxIntObjDetail.getString('RELATION');
+            }
+            if (!maxIntObjDetail.isNull('OBJECTORDER')) {
+                intObjDetail.objectOrder = maxIntObjDetail.getInt('OBJECTORDER');
+            }
+
+            const maxIntObjColsSet = maxIntObjDetail.getMboSet('MAXINTOBJCOLS');
+            let maxIntObjCols = maxIntObjColsSet.moveFirst();
+            if (maxIntObjCols != null) {
+                intObjDetail.maxIntObjCols = [];
+            }
+            while (maxIntObjCols != null) {
+                intObjDetail.maxIntObjCols.push({
+                    name: maxIntObjCols.getString('NAME'),
+                    intObjFldType: maxIntObjCols.getString('INTOBJFLDTYPE')
+                });
+                maxIntObjCols = maxIntObjColsSet.moveNext();
+            }
+
+            const maxIntObjAliasSet = maxIntObjDetail.getMboSet('MAXINTOBJALIAS');
+            let maxIntObjAlias = maxIntObjAliasSet.moveFirst();
+            if (maxIntObjAlias != null) {
+                intObjDetail.maxIntObjAlias = [];
+            }
+            while (maxIntObjAlias != null) {
+                intObjDetail.maxIntObjAlias.push({
+                    name: maxIntObjAlias.getString('NAME'),
+                    aliasName: maxIntObjAlias.getString('ALIASNAME')
+                });
+                maxIntObjAlias = maxIntObjAliasSet.moveNext();
+            }
+
+            const objectAppAuthSet = maxIntObjDetail.getMboSet('$objectappauth', 'OBJECTAPPAUTH', 'objectname = :objectname');
+            let objectAppAuth = objectAppAuthSet.moveFirst();
+            if (objectAppAuth != null) {
+                intObjDetail.objectAppAuth = [];
+            }
+            while (objectAppAuth != null) {
+                intObjDetail.objectAppAuth.push({
+                    context: objectAppAuth.getString('CONTEXT'),
+                    description: objectAppAuth.getString('DESCRIPTION'),
+                    authApp: objectAppAuth.getString('AUTHAPP')
+                });
+                objectAppAuth = objectAppAuthSet.moveNext();
+            }
+
+            intObject.maxIntObjDetail.push(intObjDetail);
+            maxIntObjDetail = maxIntObjDetailSet.moveNext();
+        }
+
+        const signatureOptions = extractSignatureOptions(maxIntObject);
+        if (signatureOptions.length > 0) {
+            intObject.signatureOptions = signatureOptions;
+        }
+
+        const osOSLCActionSet = maxIntObject.getMboSet('OSOSLCACTION');
+        let osOSLCAction = osOSLCActionSet.moveFirst();
+        if (osOSLCAction != null) {
+            intObject.osOSLCAction = [];
+        }
+        while (osOSLCAction != null) {
+            const action: Record<string, any> = {
+                name: osOSLCAction.getString('NAME'),
+                description: osOSLCAction.getString('DESCRIPTION'),
+                implType: osOSLCAction.getString('IMPLTYPE')
+            };
+            switch (action.implType) {
+                case 'system':
+                    action.systemName = osOSLCAction.getString('SYSTEMNAME');
+                    break;
+                case 'script':
+                    action.scriptName = osOSLCAction.getString('SCRIPTNAME');
+                    break;
+                case 'workflow':
+                    action.processName = osOSLCAction.getString('PROCESSNAME');
+                    break;
+                case 'wsmethod':
+                    action.methodName = osOSLCAction.getString('METHODNAME');
+                    break;
+            }
+            if (!osOSLCAction.isNull('OPTIONNAME')) {
+                action.optionName = osOSLCAction.getString('OPTIONNAME');
+            }
+            if (!osOSLCAction.isNull('COLLECTION')) {
+                action.collection = osOSLCAction.getBoolean('COLLECTION');
+            }
+            intObject.osOSLCAction.push(action);
+            osOSLCAction = osOSLCActionSet.moveNext();
+        }
+
+        const oslcQuerySet = maxIntObject.getMboSet('OSLCQUERY');
+        let oslcQuery = oslcQuerySet.moveFirst();
+        if (oslcQuery != null) {
+            intObject.oslcQuery = [];
+        }
+        while (oslcQuery != null) {
+            const query: Record<string, any> = {
+                queryType: oslcQuery.getString('QUERYTYPE')
+            };
+            switch (query.queryType) {
+                case 'appclause':
+                    query.app = oslcQuery.getString('APP');
+                    query.clauseName = oslcQuery.getString('CLAUSENAME');
+                    break;
+                case 'method':
+                    query.method = oslcQuery.getString('METHOD');
+                    query.description = oslcQuery.getString('DESCRIPTION');
+                    break;
+                case 'osclause':
+                    query.clauseName = oslcQuery.getString('CLAUSENAME');
+                    query.description = oslcQuery.getString('DESCRIPTION');
+                    query.clause = oslcQuery.getString('CLAUSE');
+                    query.isPublic = oslcQuery.getBoolean('ISPUBLIC');
+                    break;
+                case 'script':
+                    query.script = oslcQuery.getString('SCRIPTNAME');
+                    break;
+            }
+            intObject.oslcQuery.push(query);
+            oslcQuery = oslcQuerySet.moveNext();
+        }
+
+        const queryTemplateSet = maxIntObject.getMboSet('QUERYTEMPLATE');
+        let queryTemplate = queryTemplateSet.moveFirst();
+        if (queryTemplate != null) {
+            intObject.queryTemplate = [];
+        }
+        while (queryTemplate != null) {
+            const template: Record<string, any> = {
+                templateName: queryTemplate.getString('TEMPLATENAME'),
+                description: queryTemplate.getString('DESCRIPTION'),
+                owner: queryTemplate.getString('OWNER')
+            };
+            if (!queryTemplate.isNull('PAGESIZE')) {
+                template.pageSize = queryTemplate.getInt('PAGESIZE');
+            }
+            if (!queryTemplate.isNull('ROLE')) {
+                template.role = queryTemplate.getString('ROLE');
+            }
+            if (!queryTemplate.isNull('SEARCHATTRIBUTES')) {
+                template.searchAttributes = queryTemplate.getString('SEARCHATTRIBUTES');
+            }
+            if (!queryTemplate.isNull('TIMELINEATTRIBUTE')) {
+                template.timelineAttributes = queryTemplate.getString('TIMELINEATTRIBUTE');
+            }
+            if (!queryTemplate.getBoolean('ISPUBLIC')) {
+                template.isPublic = false;
+            }
+
+            const queryTemplateAttrSet = queryTemplate.getMboSet('QUERYTEMPLATEATTR');
+            let queryTemplateAttr = queryTemplateAttrSet.moveFirst();
+            if (queryTemplateAttr != null) {
+                template.queryTemplateAttr = [];
+            }
+            while (queryTemplateAttr != null) {
+                const attr: Record<string, any> = {
+                    selectAttrName: queryTemplateAttr.getString('SELECTATTRNAME')
+                };
+                if (!queryTemplateAttr.isNull('TITLE')) {
+                    attr.title = queryTemplateAttr.getString('TITLE');
+                }
+                if (!queryTemplateAttr.isNull('SELECTORDER')) {
+                    attr.selectOrder = queryTemplateAttr.getInt('SELECTORDER');
+                }
+                if (!queryTemplateAttr.isNull('ALIAS')) {
+                    attr.alias = queryTemplateAttr.getString('ALIAS');
+                }
+                if (queryTemplateAttr.getBoolean('SORTBYON')) {
+                    attr.sortByOn = true;
+                }
+                if (queryTemplateAttr.getBoolean('ASCENDING')) {
+                    attr.ascending = true;
+                }
+                if (!queryTemplateAttr.isNull('SORTBYORDER')) {
+                    attr.sortByOrder = queryTemplateAttr.getInt('SORTBYORDER');
+                }
+                template.queryTemplateAttr.push(attr);
+                queryTemplateAttr = queryTemplateAttrSet.moveNext();
+            }
+
+            intObject.queryTemplate.push(template);
+            queryTemplate = queryTemplateSet.moveNext();
+        }
+
+        return intObject;
+    });
+}
+
 /** Whether the object structure is a product one, which a deployment never changes or deletes. */
 export function isPredefined(intObjectName: string): boolean {
     const maximo: psdi.server.MXServer = MXServer.getMXServer();
     let mboSet: psdi.mbo.MboSetRemote | null = null;
     try {
-        mboSet = maximo.getMboSet('MAXINTOBJECT', maximo.getSystemUserInfo());
+        mboSet = maximo.getMboSet('MAXINTOBJECT', currentUserInfo());
         const sqlf = new SqlFormat('intobjectname = :1 and userdefined = 0');
         sqlf.setObject(1, 'MAXINTOBJECT', 'INTOBJECTNAME', intObjectName);
         mboSet.setWhere(sqlf.format());
@@ -55,7 +340,7 @@ export function process(integrationObject: MaximoIntegrationObject): void {
     const key = snapshotKey(SNAPSHOT_OBJECT, retainIdentityOf(integrationObject));
     let mboSet: psdi.mbo.MboSetRemote | null = null;
     try {
-        mboSet = maximo.getMboSet('MAXINTOBJECT', maximo.getSystemUserInfo());
+        mboSet = maximo.getMboSet('MAXINTOBJECT', currentUserInfo());
 
         if (integrationObject._delete) {
             updateProgress('Deleting integration object ' + integrationObject.intObjectName);
@@ -75,19 +360,15 @@ export function process(integrationObject: MaximoIntegrationObject): void {
 
 function deleteIntegrationObject(mboSet: psdi.mbo.MboSetRemote, integrationObject: MaximoIntegrationObject): void {
     const mbo = findIntegrationObject(mboSet, integrationObject.intObjectName);
-    if (!mbo) {
-        return;
-    }
-
+    if (!mbo) return;
     deleteNonCascadingChildren(mbo);
     mbo.delete();
     saveDeletedIntegrationObject(mboSet);
+    reloadObjectStructureCache();
 }
 
-// Saving an object structure refreshes the object-structure and OSLC caches. Up to MAS 9.1 that is a
-// full reload; MAS 9.2 with mxe.oslcfastreload reloads only the saved name, which fails with
-// iface#oslcloaderr once that name is deleted, after the deletion is committed. WSIOTXN suppresses
-// the automatic refresh during the save, and the whole cache is then reloaded as earlier versions do.
+// WSIOTXN stops the save from refreshing the cache for the deleted name, which fails on MAS 9.2 with
+// iface#oslcloaderr.
 function saveDeletedIntegrationObject(mboSet: psdi.mbo.MboSetRemote): void {
     const IntegrationContext = Java.type('psdi.iface.mic.IntegrationContext');
     let context = IntegrationContext.getCurrentContext();
@@ -108,6 +389,10 @@ function saveDeletedIntegrationObject(mboSet: psdi.mbo.MboSetRemote): void {
             context.setProperty('WSIOTXN', previous);
         }
     }
+}
+
+// Reloads every object structure. A recreate skips it: saving the new object structure refreshes the cache for its name.
+function reloadObjectStructureCache(): void {
     Java.type('psdi.server.MXServer').getMXServer().reloadMaximoCache(Java.type('psdi.iface.mos.ObjectStructureCache').getInstance().getName(), true);
 }
 
@@ -142,29 +427,42 @@ function addOrUpdateIntegrationObject(mboSet: psdi.mbo.MboSetRemote, integration
             existing = mboSet.getMboForUniqueId(existing.getUniqueIDValue());
         }
 
+        updateProgress('Deleting the existing integration object ' + integrationObject.intObjectName);
         deleteNonCascadingChildren(existing);
         existing.delete();
         saveDeletedIntegrationObject(mboSet);
         mboSet.reset();
     }
 
+    updateProgress('Saving integration object ' + integrationObject.intObjectName);
     const mbo = mboSet.add();
     const uniqueId = mbo.getUniqueIDValue();
 
-    applyIntegrationObjectValues(mbo, integrationObject);
-    mboSet.save();
+    try {
+        applyIntegrationObjectValues(mbo, integrationObject);
+        mboSet.save();
+    } catch (error) {
+        // The cache still holds the deleted object structure.
+        if (existing) {
+            reloadObjectStructureCache();
+        }
+        throw error;
+    }
 
     // MAS 9 validates OSLC actions, queries and query templates against the object structure cache,
     // which only knows saved object structures. Signature options follow the save that creates the
     // standard options of a secured object structure, so a payload that repeats them updates them.
+    updateProgress('Applying signature options, OSLC actions, queries and query templates of ' + integrationObject.intObjectName);
     const savedMbo = mboSet.getMboForUniqueId(uniqueId);
-    applySigOptions(savedMbo, integrationObject.sigOption);
+    // The recreate removed the options the payload does not declare, except the standard ones Maximo generates.
+    applySignatureOptions(savedMbo, integrationObject.signatureOptions, false);
     applyOSLCActions(savedMbo, integrationObject);
     applyOSLCQueries(savedMbo, integrationObject.oslcQuery);
     applyQueryTemplates(savedMbo, integrationObject.queryTemplate);
     mboSet.save();
 
     if (integrationObject.useOSSecurity && existingGroups.length > 0) {
+        updateProgress('Restoring security group authorizations of ' + integrationObject.intObjectName);
         restoreExistingSecurityGroups(mboSet.getMboForUniqueId(uniqueId), integrationObject.intObjectName, existingGroups);
     }
 }
@@ -178,10 +476,11 @@ function applyDefaultTemplateOwner(integrationObject: MaximoIntegrationObject, o
     });
 }
 
-function findIntegrationObject(mboSet: psdi.mbo.MboSetRemote, intObjectName: string): psdi.mbo.MboRemote {
+function findIntegrationObject(mboSet: psdi.mbo.MboSetRemote, intObjectName: string): psdi.mbo.MboRemote | null {
     const sqlf = new SqlFormat('intobjectname = :1');
     sqlf.setObject(1, 'MAXINTOBJECT', 'INTOBJECTNAME', intObjectName);
     mboSet.setWhere(sqlf.format());
+    mboSet.reset();
     return mboSet.moveFirst();
 }
 
@@ -196,7 +495,7 @@ function collectAndDeleteExistingSecurityGroups(intObjectName: string, existingG
     let applicationAuthSet: psdi.mbo.MboSetRemote | null = null;
 
     try {
-        applicationAuthSet = maximo.getMboSet('APPLICATIONAUTH', maximo.getSystemUserInfo());
+        applicationAuthSet = maximo.getMboSet('APPLICATIONAUTH', currentUserInfo());
         const sqlf = new SqlFormat('app = :1');
         sqlf.setObject(1, 'APPLICATIONAUTH', 'APP', intObjectName);
         applicationAuthSet.setWhere(sqlf.format());
@@ -238,7 +537,7 @@ function restoreExistingSecurityGroups(mbo: psdi.mbo.MboRemote, intObjectName: s
     let applicationAuthSet: psdi.mbo.MboSetRemote | null = null;
 
     try {
-        applicationAuthSet = maximo.getMboSet('APPLICATIONAUTH', maximo.getSystemUserInfo());
+        applicationAuthSet = maximo.getMboSet('APPLICATIONAUTH', currentUserInfo());
 
         existingGroups.forEach(function (group: MaximoGroup): void {
             group.options.forEach(function (option: string): void {
@@ -384,40 +683,6 @@ function applyObjectApplicationAuth(maxIntObjDetail: psdi.mbo.MboRemote, auths: 
     });
 }
 
-function applySigOptions(mbo: psdi.mbo.MboRemote, options: MaximoSignatureOption[]): void {
-    const sigOptionSet = mbo.getMboSet('SIGOPTION');
-
-    options.forEach(function (option: MaximoSignatureOption): void {
-        let sigOption = findSigOption(sigOptionSet, option.optionName);
-
-        if (!sigOption) {
-            sigOption = sigOptionSet.add();
-            setValue(sigOption, 'OPTIONNAME', option.optionName);
-        }
-
-        applyValues(sigOption, [
-            ['DESCRIPTION', option.description],
-            ['ALSOGRANTS', option.alsoGrants],
-            ['ALSOREVOKES', option.alsoRevokes],
-            ['PREREQUISITE', option.prerequisite],
-            ['ESIGENABLED', option.esigEnabled],
-            ['VISIBLE', option.visible]
-        ]);
-    });
-}
-
-function findSigOption(sigOptionSet: psdi.mbo.MboSetRemote, optionName: string): psdi.mbo.MboRemote | null {
-    for (let index = 0; index < sigOptionSet.count(); index++) {
-        const sigOption = sigOptionSet.getMbo(index);
-
-        if (sigOption && !sigOption.toBeDeleted() && sigOption.getString('OPTIONNAME') === optionName) {
-            return sigOption;
-        }
-    }
-
-    return null;
-}
-
 function applyOSLCActions(mbo: psdi.mbo.MboRemote, integrationObject: MaximoIntegrationObject): void {
     const osOSLCActionSet = mbo.getMboSet('OSOSLCACTION');
 
@@ -445,7 +710,7 @@ function applyOSLCActions(mbo: psdi.mbo.MboRemote, integrationObject: MaximoInte
         }
 
         if (action.optionName) {
-            const accessModifier = hasSignatureOption(integrationObject.sigOption, action.optionName) ? MboConstants.NOVALIDATION : undefined;
+            const accessModifier = hasSignatureOption(integrationObject.signatureOptions, action.optionName) ? MboConstants.NOVALIDATION : undefined;
             setValue(osOSLCAction, 'OPTIONNAME', action.optionName, accessModifier);
         }
 
@@ -576,7 +841,6 @@ function validateIntegrationObjectInput(input: MaximoIntegrationObjectInput): vo
     }
 
     validateIntegrationObjectDetails(input);
-    validateSignatureOptions(input);
     validateOSLCActions(input);
     validateOSLCQueries(input);
     validateQueryTemplates(input);
@@ -693,16 +957,12 @@ function validateIntegrationObjectDetails(input: MaximoIntegrationObjectInput): 
     });
 }
 
-function validateSignatureOptions(input: MaximoIntegrationObjectInput): void {
-    if (!input.sigOption || !Array.isArray(input.sigOption)) {
-        return;
+/** sigOption is the deprecated name of signatureOptions. */
+function signatureOptionsOf(input: MaximoIntegrationObjectInput): MaximoSignatureOptionInput[] | null | undefined {
+    if (input.signatureOptions && input.sigOption) {
+        throw new Error('Integration object ' + input.intObjectName + ' declares both signatureOptions and the deprecated sigOption, declare only signatureOptions.');
     }
-
-    input.sigOption.forEach(function (option: MaximoSignatureOptionInput): void {
-        if (isMissing(option.optionName)) {
-            throw new Error('A sigOption entry is missing the required optionName property.');
-        }
-    });
+    return input.signatureOptions || input.sigOption;
 }
 
 function validateOSLCActions(input: MaximoIntegrationObjectInput): void {
@@ -711,7 +971,7 @@ function validateOSLCActions(input: MaximoIntegrationObjectInput): void {
     }
 
     const implTypes = ['script', 'system', 'workflow', 'wsmethod'];
-    const optionNames = arrayOrEmpty(input.sigOption).map(function (option: MaximoSignatureOptionInput): string {
+    const optionNames = arrayOrEmpty(signatureOptionsOf(input)).map(function (option: MaximoSignatureOptionInput): string {
         return option.optionName;
     });
 
@@ -747,7 +1007,7 @@ function validateOSLCActions(input: MaximoIntegrationObjectInput): void {
         // Object structure security creates the standard options, which Maximo validates itself.
         if (action.optionName && !input.useOSSecurity && optionNames.indexOf(action.optionName) === -1) {
             throw new Error(
-                'The osOSLCAction ' + action.name + ' requires the signature option ' + action.optionName + ', which is not one of the sigOption entries.'
+                'The osOSLCAction ' + action.name + ' requires the signature option ' + action.optionName + ', which is not one of the signatureOptions entries.'
             );
         }
     });
@@ -936,42 +1196,6 @@ export class MaximoIntegrationObjectDetail {
     }
 }
 
-export interface MaximoSignatureOptionInput {
-    optionName: string;
-    description?: string | null;
-    esigEnabled?: boolean | null;
-    alsoGrants?: string | null;
-    alsoRevokes?: string | null;
-    prerequisite?: string | null;
-    visible?: boolean | null;
-    _retain?: any;
-}
-
-export class MaximoSignatureOption {
-    static _keys = ['optionName'];
-
-    optionName: string;
-    description: string | null = '';
-    esigEnabled: boolean | null = false;
-    alsoGrants: string | null = '';
-    alsoRevokes: string | null = '';
-    prerequisite: string | null = '';
-    visible: boolean | null = true;
-    _retain: any = [];
-
-    constructor(input: MaximoSignatureOptionInput) {
-        this.optionName = input.optionName;
-
-        this.description = valueOrDefault(input.description, this.description);
-        this.esigEnabled = booleanOrDefault(input.esigEnabled, this.esigEnabled);
-        this.alsoGrants = valueOrDefault(input.alsoGrants, this.alsoGrants);
-        this.alsoRevokes = valueOrDefault(input.alsoRevokes, this.alsoRevokes);
-        this.prerequisite = valueOrDefault(input.prerequisite, this.prerequisite);
-        this.visible = booleanOrDefault(input.visible, this.visible);
-        this._retain = valueOrDefault(input._retain, this._retain);
-    }
-}
-
 export interface MaximoOSLCActionInput {
     name: string;
     description?: string | null;
@@ -1151,6 +1375,8 @@ export interface MaximoIntegrationObjectInput {
     module?: string | null;
     autoPagingThreshold?: number | null;
     maxIntObjDetail?: MaximoIntegrationObjectDetailInput[] | null;
+    signatureOptions?: MaximoSignatureOptionInput[] | null;
+    /** @deprecated Use signatureOptions. */
     sigOption?: MaximoSignatureOptionInput[] | null;
     osOSLCAction?: MaximoOSLCActionInput[] | null;
     oslcQuery?: MaximoOSLCQueryInput[] | null;
@@ -1178,7 +1404,7 @@ export class MaximoIntegrationObject {
     module: string | null = '';
     autoPagingThreshold: number | null = -1;
     maxIntObjDetail: MaximoIntegrationObjectDetail[] = [];
-    sigOption: MaximoSignatureOption[] = [];
+    signatureOptions: MaximoSignatureOption[] = [];
     osOSLCAction: MaximoOSLCAction[] = [];
     oslcQuery: MaximoOSLCQuery[] = [];
     queryTemplate: MaximoQueryTemplate[] = [];
@@ -1206,11 +1432,17 @@ export class MaximoIntegrationObject {
         this.module = valueOrDefault(input.module, this.module);
         this.autoPagingThreshold = valueOrDefault(input.autoPagingThreshold, this.autoPagingThreshold);
         this.maxIntObjDetail = sortDetails(arrayOrEmpty(input.maxIntObjDetail).map((detail) => new MaximoIntegrationObjectDetail(detail)));
-        this.sigOption = arrayOrEmpty(input.sigOption).map((option) => new MaximoSignatureOption(option));
+        if (input.sigOption) {
+            updateWarning('Integration object ' + this.intObjectName + ' uses the deprecated sigOption property, rename it to signatureOptions.');
+        }
+        this.signatureOptions = arrayOrEmpty(signatureOptionsOf(input)).map((option) => new MaximoSignatureOption(option));
         this.osOSLCAction = arrayOrEmpty(input.osOSLCAction).map((action) => new MaximoOSLCAction(action));
         this.oslcQuery = arrayOrEmpty(input.oslcQuery).map((query) => new MaximoOSLCQuery(query));
         this.queryTemplate = arrayOrEmpty(input.queryTemplate).map((template) => new MaximoQueryTemplate(template));
         this._retain = valueOrDefault(input._retain, this._retain);
+        if (Array.isArray(this._retain)) {
+            this._retain = this._retain.map((name: any) => (name === 'sigOption' ? 'signatureOptions' : name));
+        }
 
         const owner = 'Integration object ' + this.intObjectName;
         rejectDuplicates(owner, 'object', this.maxIntObjDetail, MaximoIntegrationObjectDetail._keys);

@@ -6,11 +6,6 @@
  * tested outside Maximo.
  */
 
-/** "_retain" is itself an array, so markers have to be excluded before collections are detected. */
-function retainIsMarker(name: string): boolean {
-    return name.charAt(0) === '_';
-}
-
 /** A collection is any array of objects on the payload; the model classes already declare which. */
 function retainIsCollection(value: any): boolean {
     return Array.isArray(value) && (value.length === 0 || (value[0] !== null && typeof value[0] === 'object'));
@@ -23,41 +18,36 @@ function retainKeysOf(rows: any[]): string[] {
     return Array.isArray(keys) ? keys : [];
 }
 
-/** Maximo stores an empty value as null, so a blank key matches whichever blank the other side holds. */
-function retainSameKeyValue(left: any, right: any): boolean {
-    const leftBlank = left === null || typeof left === 'undefined' || left === '';
-    const rightBlank = right === null || typeof right === 'undefined' || right === '';
-    return leftBlank || rightBlank ? leftBlank && rightBlank : left === right;
+/** A row's natural key as a lookup string. Maximo stores an empty value as null, so every blank reads as null. */
+function retainKeyOf(row: any, keys: string[]): string {
+    return JSON.stringify(
+        keys.map(function (key: string): any {
+            const value = row[key];
+            return typeof value === 'undefined' || value === '' ? null : value;
+        })
+    );
 }
 
-function retainSameRow(left: any, right: any, keys: string[]): boolean {
-    if (!left || !right || keys.length === 0) {
-        return false;
-    }
-
-    for (let index = 0; index < keys.length; index++) {
-        if (!retainSameKeyValue(left[keys[index]], right[keys[index]])) {
-            return false;
+/**
+ * Rows by natural key, the first of any duplicates winning. Without keys nothing can match, so each
+ * row is indexed by its position instead.
+ */
+function retainIndexRows(rows: any[], keys: string[]): any {
+    const index = Object.create(null);
+    rows.forEach(function (row: any, position: number): void {
+        const key = keys.length > 0 ? retainKeyOf(row, keys) : String(position);
+        if (row && !(key in index)) {
+            index[key] = row;
         }
-    }
+    });
 
-    return true;
-}
-
-function retainFindRow(rows: any[], row: any, keys: string[]): any {
-    for (let index = 0; index < rows.length; index++) {
-        if (retainSameRow(rows[index], row, keys)) {
-            return rows[index];
-        }
-    }
-
-    return null;
+    return index;
 }
 
 function retainCollectionNames(target: any): string[] {
     const names: string[] = [];
     for (const name in target) {
-        if (Object.prototype.hasOwnProperty.call(target, name) && !retainIsMarker(name) && retainIsCollection(target[name])) {
+        if (Object.prototype.hasOwnProperty.call(target, name) && name !== '_retain' && retainIsCollection(target[name])) {
             names.push(name);
         }
     }
@@ -104,10 +94,6 @@ function retainInto(target: any, snapshot: any): void {
 
     for (let index = 0; index < declared.length; index++) {
         const name = declared[index];
-        if (typeof name !== 'string' || retainIsMarker(name)) {
-            continue;
-        }
-
         if (retainIsCollection(target[name])) {
             retainedCollections.push(name);
         } else if (Object.prototype.hasOwnProperty.call(snapshot, name)) {
@@ -119,29 +105,28 @@ function retainInto(target: any, snapshot: any): void {
         const targetRows = target[name];
         const snapshotRows = Array.isArray(snapshot[name]) ? snapshot[name] : [];
         const keys = retainKeysOf(targetRows);
+        const snapshotIndex = retainIndexRows(snapshotRows, keys);
 
         targetRows.forEach(function (row: any): void {
-            retainInto(row, retainFindRow(snapshotRows, row, keys));
+            const key = retainKeyOf(row, keys);
+            retainInto(row, snapshotIndex[key]);
+            delete snapshotIndex[key];
         });
 
         if (retainedCollections.indexOf(name) === -1) {
             return;
         }
 
-        for (let index = 0; index < snapshotRows.length; index++) {
-            const row = snapshotRows[index];
-            if (row && !retainFindRow(targetRows, row, keys)) {
-                targetRows.push(row);
-            }
+        for (const key in snapshotIndex) {
+            targetRows.push(snapshotIndex[key]);
         }
     });
 }
 
 /**
- * Applies the snapshot and returns the result rebuilt through the payload's own model constructors,
- * which default every property the snapshot omitted. Without that rebuild an appended snapshot row
- * can be missing a collection the apply layer dereferences, or a scalar setValue silently skips.
- * Mutates target as well, so a caller ignoring the return value still sees the retained scalars.
+ * Merges the snapshot into target and returns target rebuilt through its model constructor. Appended
+ * snapshot rows hold only what extract returned; the rebuild gives them every property the model
+ * defaults, which the apply layer expects to find. target itself is modified as well.
  */
 export function applyRetainedValues(target: any, snapshot: any): any {
     retainInto(target, snapshot);

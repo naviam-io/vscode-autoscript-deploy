@@ -62,7 +62,7 @@ function columnsOf(detail) {
 }
 
 function optionNamed(integrationObject, optionName) {
-    return (integrationObject.sigOption || []).find((option) => option.optionName === optionName) || null;
+    return (integrationObject.signatureOptions || []).find((option) => option.optionName === optionName) || null;
 }
 
 function actionsOf(integrationObject) {

@@ -13,9 +13,13 @@ declare module com {
                             public getContentLocationHeader(): string;
                             public getDistinctClause(): string;
                             public getGBFilter(): string;
+                            public getHttpMethod(): string;
+                            public getHttpServletRequest(): javax.servlet.http.HttpServletRequest;
+                            public getHttpServletResponse(): javax.servlet.http.HttpServletResponse;
                             public getMetricContext(): string;
                             public getOslcRequestURI(): string;
                             public getQbeFilter(): string;
+                            public getQueryParam(name: string): string | null;
                             public getQueryTemplate(): string;
                             public getSavedQueryParams(): Record<string, string>;
                             public getSchemaSearchTerm(): string;

@@ -67,7 +67,7 @@ function createApp() {
 }
 
 /*
- * The signature option the testaction.xml conditional UI is granted through. The screen metadata
+ * The signature option the testaction-deprecated.xml conditional UI is granted through. The screen metadata
  * declares it too, but creating it from there requires the language code of the environment the
  * screen was extracted from to be the base language of this one. Created here, the deployment
  * only updates it, which works whatever the base language.

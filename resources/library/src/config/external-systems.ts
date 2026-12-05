@@ -5,19 +5,25 @@ import {
     applyValues,
     arrayOrEmpty,
     close,
+    currentUserInfo,
+    extractChildren,
+    listRecords,
+    putExtractedValues,
     rejectDuplicates,
     requireKeys,
+    SummaryItem,
     toExternalSynonymValue,
     toInternalSynonymValue,
     updateProgress,
     updateWarning,
-    valueOrDefault
+    valueOrDefault,
+    withMboById
 } from '../core/util';
 import { applyRetainedValues, hasRetainDeclarations, retainIdentityOf } from '../core/retained-values';
 import { deleteSnapshot, readSnapshot, snapshotKey, writeSnapshot } from '../core/snapshot-store';
 import { captureExistingState } from '../core/capture';
-import { MaximoPublishChannel, process as processPublishChannel } from './publish-channels';
-import { MaximoEnterpriseService, process as processEnterpriseService } from './enterprise-services';
+import { extract as extractPublishChannel, MaximoPublishChannel, process as processPublishChannel } from './publish-channels';
+import { extract as extractEnterpriseService, MaximoEnterpriseService, process as processEnterpriseService } from './enterprise-services';
 
 var MXServer = Java.type('psdi.server.MXServer');
 var SqlFormat = Java.type('psdi.mbo.SqlFormat');
@@ -25,6 +31,161 @@ var MboConstants = Java.type('psdi.mbo.MboConstants');
 
 /** The Maximo object an external system snapshot is keyed by. */
 export const SNAPSHOT_OBJECT = 'MAXEXTSYSTEM';
+
+export function list(): SummaryItem[] {
+    return listRecords('MAXEXTSYSTEM', ['EXTSYSNAME', 'DESCRIPTION'], 'EXTSYSNAME');
+}
+
+/** A user-defined channel or service linked only to this system is embedded; any other is referenced by name. */
+function extractExternalSystemLink(
+    linkMbo: psdi.mbo.MboRemote,
+    objectName: string,
+    property: string,
+    extractRecord: (id: number) => Record<string, any> | null
+): Record<string, any> {
+    const ifaceName = linkMbo.getString('IFACENAME');
+    const record = linkMbo.getMboSet('$NV' + objectName, objectName, 'ifacename = :ifacename').moveFirst();
+    if (record != null && record.getBoolean('USERDEFINED')) {
+        if (linkMbo.getMboSet('$NVOTHERLINKS', linkMbo.getName(), 'ifacename = :ifacename and extsysname != :extsysname').isEmpty()) {
+            const link: Record<string, any> = {};
+            link[property] = extractRecord(record.getUniqueIDValue());
+            return link;
+        }
+    }
+    return { ifaceName: ifaceName };
+}
+
+function extractOverrideKeys(mbo: psdi.mbo.MboRemote): Record<string, any> {
+    const override: Record<string, any> = {};
+    putExtractedValues(override, mbo, [
+        ['orgId', 'ORGID'],
+        ['siteId', 'SITEID']
+    ]);
+    return override;
+}
+
+function putExtractedOverrideValues(
+    target: Record<string, any>,
+    type: string,
+    listSet: psdi.mbo.MboSetRemote,
+    crossReferenceSet: psdi.mbo.MboSetRemote
+): void {
+    const rows: Array<Record<string, any>> = [];
+    const mboSet = type === 'LIST' ? listSet : crossReferenceSet;
+    mboSet.setOrderBy('VALUE');
+    mboSet.reset();
+    const mappings: Array<[string, string]> =
+        type === 'LIST'
+            ? [['value', 'VALUE']]
+            : [
+                  ['value', 'VALUE'],
+                  ['newValue', 'NEWVALUE']
+              ];
+    let mbo = mboSet.moveFirst();
+    while (mbo != null) {
+        const row: Record<string, any> = {};
+        putExtractedValues(row, mbo, mappings);
+        rows.push(row);
+        mbo = mboSet.moveNext();
+    }
+    if (rows.length > 0) {
+        target[type === 'LIST' ? 'listValues' : 'crossReferenceValues'] = rows;
+    }
+}
+
+function extractExternalSystemControl(controlMbo: psdi.mbo.MboRemote): Record<string, any> {
+    const control: Record<string, any> = { control: controlMbo.getString('IFACECONTROL') };
+    const type = toInternalSynonymValue('CONTROLTYPE', controlMbo.getString('CONTROLTYPE'), controlMbo);
+    let overrides: Array<Record<string, any>> = [];
+    if (type === 'VALUE') {
+        putExtractedValues(control, controlMbo, [['value', 'VALUE']]);
+        overrides = extractChildren(controlMbo, 'MAXEXTCTLVAL', null, 'ORGID, SITEID', function (valueMbo: psdi.mbo.MboRemote): Record<string, any> {
+            const override = extractOverrideKeys(valueMbo);
+            putExtractedValues(override, valueMbo, [['value', 'VALUE']]);
+            return override;
+        });
+    } else if (type === 'BOOLEAN') {
+        putExtractedValues(control, controlMbo, [['isTrue', 'ISTRUE', 'boolean']]);
+        overrides = extractChildren(controlMbo, 'MAXEXTBOOLVAL', null, 'ORGID, SITEID', function (valueMbo: psdi.mbo.MboRemote): Record<string, any> {
+            const override = extractOverrideKeys(valueMbo);
+            putExtractedValues(override, valueMbo, [['isTrue', 'ISTRUE', 'boolean']]);
+            return override;
+        });
+    } else {
+        putExtractedOverrideValues(control, type, controlMbo.getMboSet('MAXEXTLISTVAL'), controlMbo.getMboSet('MAXEXTXREFVAL'));
+        overrides = extractChildren(controlMbo, 'MAXEXTOVER', null, 'ORGID, SITEID', function (overMbo: psdi.mbo.MboRemote): Record<string, any> {
+            const override = extractOverrideKeys(overMbo);
+            const where =
+                'extsysname = :extsysname and ifacecontrol = :ifacecontrol and ' +
+                (overMbo.isNull('ORGID') ? 'orgid is null' : 'orgid = :orgid') +
+                ' and ' +
+                (overMbo.isNull('SITEID') ? 'siteid is null' : 'siteid = :siteid');
+            putExtractedOverrideValues(
+                override,
+                type,
+                overMbo.getMboSet('$NVLISTOVERVAL', 'MAXLISTOVERVAL', where),
+                overMbo.getMboSet('$NVXREFOVERVAL', 'MAXXREFOVERVAL', where)
+            );
+            return override;
+        });
+    }
+    if (overrides.length > 0) {
+        control.overrides = overrides;
+    }
+    return control;
+}
+
+export function extract(id: string | number): Record<string, any> | null {
+    return withMboById('MAXEXTSYSTEM', id, function (systemMbo: psdi.mbo.MboRemote): Record<string, any> {
+        const system: Record<string, any> = { extSysName: systemMbo.getString('EXTSYSNAME') };
+        putExtractedValues(system, systemMbo, [
+            ['description', 'DESCRIPTION'],
+            ['endPointName', 'ENDPOINTNAME'],
+            ['langCode', 'LANGCODE'],
+            ['bidiConfig', 'BIDICONFIG'],
+            ['jmsMsgEncoding', 'JMSMSGENCODING'],
+            ['outSeqQueueName', 'OUTSEQQUEUENAME'],
+            ['outContQueueName', 'OUTCONTQUEUENAME'],
+            ['inSeqQueueName', 'INSEQQUEUENAME'],
+            ['inContQueueName', 'INCONTQUEUENAME'],
+            ['enabled', 'ENABLED', 'boolean']
+        ]);
+
+        const channels = extractChildren(systemMbo, 'MAXEXTIFACEOUT', null, 'IFACENAME', function (linkMbo: psdi.mbo.MboRemote): Record<string, any> {
+            const link = extractExternalSystemLink(linkMbo, 'MAXIFACEOUT', 'publishChannel', extractPublishChannel);
+            putExtractedValues(link, linkMbo, [
+                ['enabled', 'ENABLED', 'boolean'],
+                ['endPointName', 'ENDPOINTNAME']
+            ]);
+            if (!linkMbo.isNull('ISCONTINUOUSQUEUE')) {
+                link.isContinuousQueue = linkMbo.getBoolean('ISCONTINUOUSQUEUE');
+            }
+            return link;
+        });
+        if (channels.length > 0) {
+            system.publishChannels = channels;
+        }
+
+        const services = extractChildren(systemMbo, 'MAXEXTIFACEIN', null, 'IFACENAME', function (linkMbo: psdi.mbo.MboRemote): Record<string, any> {
+            const link = extractExternalSystemLink(linkMbo, 'MAXIFACEIN', 'enterpriseService', extractEnterpriseService);
+            putExtractedValues(link, linkMbo, [
+                ['enabled', 'ENABLED', 'boolean'],
+                ['isContinuousQueue', 'ISCONTINUOUSQUEUE', 'boolean']
+            ]);
+            return link;
+        });
+        if (services.length > 0) {
+            system.enterpriseServices = services;
+        }
+
+        const controls = extractChildren(systemMbo, 'MAXEXTSYSCONTROL', null, 'IFACECONTROL', extractExternalSystemControl);
+        if (controls.length > 0) {
+            system.integrationControls = controls;
+        }
+
+        return system;
+    });
+}
 
 /**
  * The relationship from MAXEXTSYSCONTROL to the overrides of a control of each type. A value or boolean override holds its value itself,
@@ -43,7 +204,7 @@ export function process(system: MaximoExternalSystem): void {
     const key = snapshotKey(SNAPSHOT_OBJECT, retainIdentityOf(system));
     let mboSet: psdi.mbo.MboSetRemote | null = null;
     try {
-        mboSet = maximo.getMboSet('MAXEXTSYSTEM', maximo.getSystemUserInfo());
+        mboSet = maximo.getMboSet('MAXEXTSYSTEM', currentUserInfo());
 
         if (system._delete) {
             updateProgress('Deleting external system ' + system.extSysName);
@@ -142,7 +303,7 @@ function validateEmbeddedNotShared(system: MaximoExternalSystem, links: any[], p
         const maximo: psdi.server.MXServer = MXServer.getMXServer();
         let linkSet: psdi.mbo.MboSetRemote | null = null;
         try {
-            linkSet = maximo.getMboSet(linkObject, maximo.getSystemUserInfo());
+            linkSet = maximo.getMboSet(linkObject, currentUserInfo());
             const sqlf = new SqlFormat('ifacename = :1 and extsysname != :2');
             sqlf.setObject(1, linkObject, 'IFACENAME', record.ifaceName);
             sqlf.setObject(2, linkObject, 'EXTSYSNAME', system.extSysName);
@@ -230,7 +391,7 @@ function validateIntegrationControls(system: MaximoExternalSystem): void {
     const maximo: psdi.server.MXServer = MXServer.getMXServer();
     let mboSet: psdi.mbo.MboSetRemote | null = null;
     try {
-        mboSet = maximo.getMboSet('MAXEXTSYSTEM', maximo.getSystemUserInfo());
+        mboSet = maximo.getMboSet('MAXEXTSYSTEM', currentUserInfo());
         const mbo = mboSet.add();
         // A name of its own, as the existing system's controls would clash with the scratch ones.
         mbo.setValue('EXTSYSNAME', 'NV' + new Date().getTime(), MboConstants.NOVALIDATION);
@@ -299,7 +460,7 @@ function isPredefined(object: string, ifaceName: string): boolean {
     const maximo: psdi.server.MXServer = MXServer.getMXServer();
     let mboSet: psdi.mbo.MboSetRemote | null = null;
     try {
-        mboSet = maximo.getMboSet(object, maximo.getSystemUserInfo());
+        mboSet = maximo.getMboSet(object, currentUserInfo());
         const sqlf = new SqlFormat('ifacename = :1');
         sqlf.setObject(1, object, 'IFACENAME', ifaceName);
         mboSet.setWhere(sqlf.format());

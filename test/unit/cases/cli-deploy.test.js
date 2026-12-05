@@ -13,7 +13,21 @@ import { classifyFile, collectFiles, deployFile, runDeploy } from '../../../cli/
 
 function client(overrides) {
     const instance = new MaximoClient(new MaximoConfig({ host: 'maximo.example.com', resourcesDir: os.tmpdir() }));
-    return Object.assign(instance, { dbConfigRequired: async () => false, getRetainedSnapshots: async () => [] }, overrides);
+    return Object.assign(
+        instance,
+        {
+            adminStatus: async () => ({
+                adminModeOn: false,
+                configuring: false,
+                configDBRequired: false,
+                configDBRequiresAdminMode: false,
+                configDBLevel: 0,
+                esig: {}
+            }),
+            getRetainedSnapshots: async () => []
+        },
+        overrides
+    );
 }
 
 function directory(files) {
@@ -92,6 +106,7 @@ describe('CLI deploy routing', () => {
         });
         const { ui } = createRecordingUi();
         const build = async (file) => { order.push(path.basename(file)); return { outputFilePath: path.join(dir, 'dist', 'nvtest.js'), sourceText: 'main();' }; };
+        maximo.config.compatibilityMode = true;
 
         assert.strictEqual(await deployFile(maximo, ui, path.join(dir, 'src', 'nvtest.ts'), { buildTypeScript: build }), true);
         assert.deepStrictEqual(order, ['nvtest.ts', 'predeploy', 'main();']);

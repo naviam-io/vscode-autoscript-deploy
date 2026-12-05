@@ -1,3 +1,5 @@
+/// <reference path="./nashorn.d.ts" />
+
 var runtimeGlobals = Function('return this')() as {
     javaType?: <T>(className: string) => T;
 };

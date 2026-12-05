@@ -14,7 +14,7 @@
                     {
                         "type": "string",
                         "deprecated": true,
-                        "description": "Deprecated: use an object with a \"kind\" instead. A bare path is routed by its file extension, and an automation script keeps its conventional predeploy, deploy and configuration companion files."
+                        "description": "Deprecated: use an object with a \"kind\" instead, or enable compatibilityMode. A bare path is routed by its file extension, and an automation script keeps its conventional predeploy, deploy and configuration companion files."
                     },
                     { "$ref": "#/definitions/databaseConfigurationEntry" },
                     { "$ref": "#/definitions/fileEntry" },
@@ -43,7 +43,7 @@
         "legacyFileEntry": {
             "type": "object",
             "deprecated": true,
-            "description": "Deprecated: add a \"kind\" instead. Without one the file is routed by its extension, and an automation script keeps its conventional predeploy, deploy and configuration companion files.",
+            "description": "Deprecated: add a \"kind\" instead, or enable compatibilityMode. Without one the file is routed by its extension, and an automation script keeps its conventional predeploy, deploy and configuration companion files.",
             "required": ["path"],
             "additionalProperties": false,
             "properties": {

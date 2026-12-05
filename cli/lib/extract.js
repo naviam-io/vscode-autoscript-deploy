@@ -11,7 +11,8 @@ import { extractForms } from '../../src/core/extract/extract-forms.js';
 import { extractReports } from '../../src/core/extract/extract-reports.js';
 import { fetchConfiguration, mergeConfiguration } from '../../src/core/extract/extract-configuration.js';
 import { DBC_TYPES, extractDbc } from '../../src/core/extract/extract-dbc.js';
-import { findConfigurationType } from './configuration.js';
+import { parsePresentation } from '../../src/core/extract/presentation-diff.js';
+import { findConfigurationType, resolveBaselineFile } from './configuration.js';
 import { describeError } from './deploy.js';
 
 const labels = (items) => items.map((item) => item.label);
@@ -116,14 +117,19 @@ async function extractConfiguration(client, ui, config, type, out) {
         return { failed: 0 };
     }
 
+    const baseline = type.baseline ? await parsePresentation(fs.readFileSync(resolveBaselineFile(config), 'utf8')) : undefined;
     const { selected, failed } = await select(ui, await client.getObjectList(type.group), config.name, type.label.toLowerCase(), out);
     if (selected.length === 0) {
         return { failed };
     }
 
-    const { results, cancelled } = await fetchConfiguration(client, ui, type, selected);
+    const { results, cancelled } = await fetchConfiguration(client, ui, type, selected, baseline);
     if (cancelled) {
         return { failed: failed + 1 };
+    }
+    if (type.baseline && results.length === 0) {
+        out(`${selected[0].label} has no ${type.label.toLowerCase()} from ${resolveBaselineFile(config)}.`);
+        return { failed };
     }
 
     const merged = mergeConfiguration(fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : '', type, results);

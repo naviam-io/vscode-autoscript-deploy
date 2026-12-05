@@ -51,6 +51,15 @@ export async function deployManifest(client, ui, manifestPath, { buildTypeScript
         return { deployed: false, completed: 0, skipped: 0, total: 0 };
     }
 
+    if (plan.deprecations.length > 0 && !client.config?.compatibilityMode) {
+        const message =
+            `The manifest has ${plan.deprecations.length} entry(ies) without a "kind", which are deprecated. Nothing has been deployed. ` +
+            'Add a "kind" to each entry, or enable naviam.maximo.compatibilityMode (--compatibilityMode in the CLI).';
+        Logger.error(message, null, LOG_SOURCE);
+        ui.error(message);
+        return { deployed: false, completed: 0, skipped: 0, total: 0 };
+    }
+
     if (plan.deprecations.length > 0 && onDeprecations) {
         onDeprecations(manifestPath, plan.deprecations);
     }

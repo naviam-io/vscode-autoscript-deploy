@@ -1,0 +1,24 @@
+{
+    "securityGroups": [
+        {
+            "groupName": "TESTCOMPLETEGRP",
+            "_retain": ["description"],
+            "description": "Complete manifest test group",
+            "defaultApp": "TESTCOMPLETEAPP",
+            "applicationAuthorizations": [
+                { "app": "TESTCOMPLETEAPP", "optionName": "READ" },
+                { "app": "TESTCOMPLETEAPP", "optionName": "TESTCOMPLETE", "conditionNum": "TESTCOMPCOND" }
+            ],
+            "dataRestrictions": [
+                {
+                    "app": "TESTCOMPLETEAPP",
+                    "objectName": "PERSON",
+                    "attributeName": "TITLE",
+                    "type": "!ATTR!",
+                    "restriction": "!READONLY!",
+                    "conditionNum": "TESTCOMPCOND"
+                }
+            ]
+        }
+    ]
+}

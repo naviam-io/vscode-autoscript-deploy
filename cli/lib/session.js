@@ -22,6 +22,7 @@ export function createMaximoConfig(config, resourcesDir) {
         responseTimeout: config.timeout * 1000,
         allowUntrustedCerts: config.allowUntrustedCerts,
         configurationTimeout: (typeof config.configurationTimeout === 'number' ? config.configurationTimeout : 5) * 60000,
+        compatibilityMode: Boolean(config.compatibilityMode),
         ca: config.ca ? fs.readFileSync(config.ca, 'utf8') : undefined,
         maxauthOnly: config.maxauth,
         apiKey: config.apikey,

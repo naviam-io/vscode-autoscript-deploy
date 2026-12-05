@@ -1,4 +1,6 @@
 {
+    "securityGroups": [{ "groupName": "TESTCOMPLETEGRP", "_delete": true }],
+    "serviceAuthorizations": [{ "serviceName": "ASSET", "methodName": "createServiceRequest", "_delete": true }],
     "externalSystems": [
         {
             "extSysName": "TESTCOMPLETEXS",
@@ -11,6 +13,15 @@
     "publishChannels": [{ "ifaceName": "TESTPERSONPC", "objectStructure": { "intObjectName": "TESTPCPERSON", "_delete": true }, "_delete": true }],
     "endPoints": [{ "endPointName": "TESTCOMPLETEHTTP", "_delete": true }],
     "integrationObjects": [{ "intObjectName": "TESTPERSONAPI", "_delete": true }],
+    "applications": [
+        { "app": "TESTCOMPLETEAPP", "_delete": true },
+        { "app": "TESTACTION", "_delete": true }
+    ],
+    "conditions": [
+        { "conditionNum": "TESTCOMPCOND", "_delete": true },
+        { "conditionNum": "TESTCOND", "_delete": true }
+    ],
+    "variables": [{ "varName": "TESTCOMPLETEVAR", "_delete": true }],
     "queries": [{ "app": "AUTOSCRIPT", "clauseName": "TESTCOMPLETE", "owner": "MAXADMIN", "_delete": true }],
     "escalations": [{ "escalation": "TESTREPORTLONG", "_delete": true }],
     "cronTasks": [{ "cronTaskName": "TESTNOTFCLEANUP", "_delete": true }],

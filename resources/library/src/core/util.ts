@@ -1,12 +1,143 @@
 var MXServerType = Java.type('psdi.server.MXServer');
 
 export function close(mboSet: any): void {
-    if (mboSet && mboSet instanceof Java.type('psdi.mbo.MboSet')) {
+    if (mboSet) {
         try {
             mboSet.cleanup();
             mboSet.close();
         } catch (ignored) {}
     }
+}
+
+export function currentUserInfo(): psdi.security.UserInfo {
+    if (typeof userInfo !== 'undefined' && userInfo) {
+        return userInfo;
+    }
+    if (typeof request !== 'undefined' && request && typeof request.getUserInfo === 'function') {
+        const reqUser = request.getUserInfo();
+        if (reqUser) {
+            return reqUser;
+        }
+    }
+    return MXServerType.getMXServer().getSystemUserInfo();
+}
+
+/**
+ * Opens an MboSet, runs `fn` outside the `try / finally` frame so OpenJ9 Nashorn optimistic
+ * `RewriteException` deoptimizations inside loops or object literals never collide with a
+ * `finally` stackmap frame (`JVMVRFY021`), and closes the set in `finally`.
+ */
+export function withMboSet<T>(objectName: string, fn: (mboSet: any) => T): T {
+    const MXServer = Java.type('psdi.server.MXServer');
+    let mboSet: any = null;
+    try {
+        mboSet = MXServer.getMXServer().getMboSet(objectName, currentUserInfo());
+        return fn(mboSet);
+    } finally {
+        close(mboSet);
+    }
+}
+
+/** Deletes the rows of `objectName` whose `attribute` equals `value`, and saves. */
+export function deleteRows(objectName: string, attribute: string, value: string): void {
+    const SqlFormat = Java.type('psdi.mbo.SqlFormat');
+    withMboSet(objectName, function (mboSet: any): void {
+        const sqlf = new SqlFormat(attribute + ' = :1');
+        sqlf.setObject(1, objectName, attribute, value);
+        mboSet.setWhere(sqlf.format());
+        mboSet.deleteAll();
+        mboSet.save();
+    });
+}
+
+export type StringSet = { add: (key: string) => boolean; has: (key: string) => boolean };
+
+/** String set backed by `java.util.HashSet` on Maximo (avoiding Nashorn's >500-key object dictionary bug). */
+export function newStringSet(): StringSet {
+    const HashSet = Java.type('java.util.HashSet');
+    const candidate = HashSet ? new HashSet() : null;
+    if (candidate && typeof candidate.add === 'function' && typeof candidate.contains === 'function') {
+        return {
+            add: function (key: string): boolean {
+                return Boolean(candidate.add(key));
+            },
+            has: function (key: string): boolean {
+                return Boolean(candidate.contains(key));
+            }
+        };
+    }
+    const fallback: Record<string, boolean> = {};
+    return {
+        add: function (key: string): boolean {
+            if (fallback[key]) return false;
+            fallback[key] = true;
+            return true;
+        },
+        has: function (key: string): boolean {
+            return Boolean(fallback[key]);
+        }
+    };
+}
+
+export type StringMap<V> = {
+    set: (key: string, value: V) => void;
+    get: (key: string) => V | undefined;
+    delete: (key: string) => void;
+    forEach: (fn: (value: V) => void) => void;
+};
+
+/** String-keyed map backed by `java.util.HashMap` on Maximo (avoiding Nashorn's >500-key object dictionary bug). */
+export function newStringMap<V>(): StringMap<V> {
+    const HashMap = Java.type('java.util.HashMap');
+    const candidate = HashMap ? new HashMap() : null;
+    if (candidate && typeof candidate.put === 'function' && typeof candidate.get === 'function') {
+        return {
+            set: function (key: string, value: V): void {
+                candidate.put(key, value);
+            },
+            get: function (key: string): V | undefined {
+                const found = candidate.containsKey(key) ? candidate.get(key) : undefined;
+                return found === null ? undefined : found;
+            },
+            delete: function (key: string): void {
+                candidate.remove(key);
+            },
+            forEach: function (fn: (value: V) => void): void {
+                const values = candidate.values().iterator();
+                while (values.hasNext()) {
+                    fn(values.next());
+                }
+            }
+        };
+    }
+    const fallback: Record<string, V> = {};
+    return {
+        set: function (key: string, value: V): void {
+            fallback[key] = value;
+        },
+        get: function (key: string): V | undefined {
+            return Object.prototype.hasOwnProperty.call(fallback, key) ? fallback[key] : undefined;
+        },
+        delete: function (key: string): void {
+            delete fallback[key];
+        },
+        forEach: function (fn: (value: V) => void): void {
+            Object.keys(fallback).forEach(function (key: string): void {
+                fn(fallback[key]);
+            });
+        }
+    };
+}
+
+/** Indexes the set's records by key in one scan, so each payload item is matched without rescanning the set. */
+export function recordsByKey(mboSet: psdi.mbo.MboSetRemote, keyOf: (mbo: psdi.mbo.MboRemote) => string): StringMap<psdi.mbo.MboRemote> {
+    const records = newStringMap<psdi.mbo.MboRemote>();
+    let mbo = mboSet.moveFirst();
+    while (mbo) {
+        records.set(keyOf(mbo), mbo);
+        mbo = mboSet.moveNext();
+    }
+    return records;
 }
 
 /** A missing or null value takes the default; an empty string is kept, since it clears the attribute in Maximo. */
@@ -74,11 +205,15 @@ let reportedMissing: Record<string, boolean> = {};
 
 export function configureSse(requestContext?: any): void {
     reportedMissing = {};
+    sseOutput = null;
     if (!requestContext || typeof requestContext.getHttpServletResponse !== 'function') {
         return;
     }
 
     const response = requestContext.getHttpServletResponse();
+    if (!response) {
+        return;
+    }
     sseOutput = response.getOutputStream();
     response.setBufferSize(0);
     response.setContentType('text/event-stream');
@@ -113,7 +248,8 @@ function writeServerSentEvent(event: string, message: string, sleepMillis: numbe
     const JavaString = Java.type('java.lang.String');
     const System = Java.type('java.lang.System');
     const Thread = Java.type('java.lang.Thread');
-    const payload = 'id: ' + System.currentTimeMillis() + '\n' + 'event: ' + event + '\n' + 'data: ' + message + '\n\n';
+    const data = String(message).split(/\r?\n/).join('\ndata: ');
+    const payload = 'id: ' + System.currentTimeMillis() + '\nevent: ' + event + '\ndata: ' + data + '\n\n';
 
     sseOutput.write(new JavaString(payload).getBytes('UTF-8'));
     sseOutput.flush();
@@ -257,4 +393,136 @@ export function toInternalSynonymValue(domainId: string, value: any, mbo?: psdi.
     } catch (ignored) {
         return value;
     }
+}
+
+export interface SummaryItem {
+    id: number;
+    label: string;
+    description: string;
+}
+
+function collectListRecords(
+    resultSet: any,
+    columnCount: number,
+    toItem?: ((values: string[]) => { label: string; description: string }) | null
+): SummaryItem[] {
+    const records: SummaryItem[] = [];
+    while (resultSet.next()) {
+        const values: string[] = [];
+        for (let i = 0; i < columnCount; i++) {
+            values.push(resultSet.getString(i + 2) || '');
+        }
+        const item = toItem ? toItem(values) : { label: values[0], description: values[1] };
+        records.push({ id: Number(resultSet.getLong(1)), label: item.label, description: item.description });
+    }
+    return records;
+}
+
+/**
+ * Lists an object's records as `{ id, label, description }` with plain SQL rather than an MboSet.
+ * Row iteration runs outside the `try / finally` frame so OpenJ9 Nashorn never hits `JVMVRFY021`.
+ */
+export function listRecords(
+    objectName: string,
+    columns: string[],
+    orderBy: string,
+    toItem?: ((values: string[]) => { label: string; description: string }) | null,
+    whereClause?: string
+): SummaryItem[] {
+    const DBShortcut = Java.type('psdi.mbo.DBShortcut');
+    const MXServer = Java.type('psdi.server.MXServer');
+    const maximo = MXServer.getMXServer();
+    const uniqueIdName = maximo.getMaximoDD().getMboSetInfo(objectName).getUniqueIDName();
+    let sql = 'select ' + uniqueIdName + ', ' + columns.join(', ') + ' from ' + objectName;
+    if (whereClause) {
+        sql += ' where ' + whereClause;
+    }
+    sql += ' order by ' + orderBy;
+
+    const db = new DBShortcut();
+    let resultSet: any = null;
+    try {
+        db.connect(maximo.getSystemUserInfo().getConnectionKey());
+        resultSet = db.executeQuery(sql);
+        return collectListRecords(resultSet, columns.length, toItem);
+    } finally {
+        if (resultSet != null) {
+            resultSet.close();
+        }
+        db.close();
+    }
+}
+
+/** Opens `objectName` as the calling user, looks up `id` by unique ID, and returns `null` when missing. */
+export function withMboById<T>(
+    objectName: string,
+    id: string | number,
+    fn: (mbo: psdi.mbo.MboRemote) => T | null
+): T | null {
+    if (id === null || typeof id === 'undefined' || String(id).trim() === '') {
+        return null;
+    }
+    const numericId = Number(id);
+    if (!isFinite(numericId)) {
+        return null;
+    }
+    return withMboSet(objectName, function (mboSet: psdi.mbo.MboSetRemote): T | null {
+        const mbo = mboSet.getMboForUniqueId(numericId);
+        return mbo != null ? fn(mbo) : null;
+    });
+}
+
+export function attributeExists(objectName: string, attributeName: string): boolean {
+    const MXServer = Java.type('psdi.server.MXServer');
+    const msi = MXServer.getMXServer().getMaximoDD().getMboSetInfo(objectName);
+    return msi != null && msi.getMboValueInfo(attributeName) != null;
+}
+
+export function markedForRemoval(mbo: psdi.mbo.MboRemote): boolean {
+    return attributeExists(mbo.getName(), 'CHANGED') && mbo.getString('CHANGED') === 'R';
+}
+
+/**
+ * Copies `[property, attribute, type]` triples from a record during extraction. Booleans are always
+ * written, other values only when set, and attributes missing in this Maximo version are skipped silently.
+ */
+export function putExtractedValues(
+    target: Record<string, any>,
+    mbo: psdi.mbo.MboRemote,
+    mappings: Array<[string, string, ('boolean' | 'int')?]>
+): void {
+    mappings.forEach(function (mapping): void {
+        const attribute = mapping[1];
+        if (!attributeExists(mbo.getName(), attribute)) {
+            return;
+        }
+        if (mapping[2] === 'boolean') {
+            target[mapping[0]] = mbo.getBoolean(attribute);
+        } else if (!mbo.isNull(attribute)) {
+            target[mapping[0]] = mapping[2] === 'int' ? mbo.getInt(attribute) : mbo.getString(attribute);
+        }
+    });
+}
+
+/** Extracts non-removed child records from `relationship`, always resetting `where` and `orderBy`. */
+export function extractChildren<T>(
+    mbo: psdi.mbo.MboRemote,
+    relationship: string,
+    whereClause: string | null,
+    orderBy: string,
+    toPayload: (child: psdi.mbo.MboRemote) => T
+): T[] {
+    const children: T[] = [];
+    const childSet = mbo.getMboSet(relationship);
+    childSet.setWhere(whereClause || '');
+    childSet.setOrderBy(orderBy);
+    childSet.reset();
+    let child = childSet.moveFirst();
+    while (child != null) {
+        if (!markedForRemoval(child)) {
+            children.push(toPayload(child));
+        }
+        child = childSet.moveNext();
+    }
+    return children;
 }

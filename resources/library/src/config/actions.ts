@@ -5,12 +5,17 @@ import {
     applyValues,
     applyWritableValues,
     close,
+    currentUserInfo,
+    listRecords,
+    recordsByKey,
     requireKeys,
     setValue,
+    SummaryItem,
     toExternalSynonymValue,
     toInternalSynonymValue,
     updateProgress,
-    valueOrDefault
+    valueOrDefault,
+    withMboById
 } from '../core/util';
 import { applyRetainedValues, hasRetainDeclarations, retainIdentityOf } from '../core/retained-values';
 import { deleteSnapshot, readSnapshot, snapshotKey, writeSnapshot } from '../core/snapshot-store';
@@ -23,12 +28,63 @@ var MboConstants = Java.type('psdi.mbo.MboConstants');
 /** The Maximo object an action snapshot is keyed by. */
 export const SNAPSHOT_OBJECT = 'ACTION';
 
+export function list(): SummaryItem[] {
+    return listRecords('ACTION', ['ACTION', 'DESCRIPTION'], 'ACTION');
+}
+
+export function extract(id: string | number): Record<string, any> | null {
+    return withMboById('ACTION', id, function (actionMbo: psdi.mbo.MboRemote): Record<string, any> {
+        const action: Record<string, any> = {
+            action: actionMbo.getString('ACTION'),
+            description: actionMbo.getString('DESCRIPTION'),
+            type: actionMbo.getString('TYPE'),
+            useWith: actionMbo.getString('USEWITH')
+        };
+        const actionType = toInternalSynonymValue('ACTIONTYPE', action.type, actionMbo);
+
+        if (!actionMbo.isNull('SENDERSYSID')) {
+            action.senderSysId = actionMbo.getString('SENDERSYSID');
+        }
+        if (actionType === 'CUSTOM') {
+            if (!actionMbo.isNull('VALUE')) {
+                action.value = actionMbo.getString('VALUE');
+            }
+        } else if (!actionMbo.isNull('VALUE2')) {
+            action.value = actionMbo.getString('VALUE2');
+        }
+        if (!actionMbo.isNull('OBJECTNAME')) {
+            action.objectName = actionMbo.getString('OBJECTNAME');
+        }
+        if (actionType !== 'GROUP' && !actionMbo.isNull('PARAMETER')) {
+            action.parameter = actionMbo.getString('PARAMETER');
+        }
+        if (actionType === 'CHANGESTATUS' && !actionMbo.isNull('MEMO')) {
+            action.memo = actionMbo.getString('MEMO');
+        }
+
+        const actionGroupSet = actionMbo.getMboSet('ACTION_MEMBERS');
+        let actionGroupMbo = actionGroupSet.moveFirst();
+        if (actionGroupMbo != null) {
+            action.actionGroup = [];
+        }
+        while (actionGroupMbo != null) {
+            action.actionGroup.push({
+                member: actionGroupMbo.getString('MEMBER'),
+                sequence: actionGroupMbo.getInt('SEQUENCE')
+            });
+            actionGroupMbo = actionGroupSet.moveNext();
+        }
+
+        return action;
+    });
+}
+
 export function process(action: MaximoAction): void {
     const maximo: psdi.server.MXServer = MXServer.getMXServer();
     const key = snapshotKey(SNAPSHOT_OBJECT, retainIdentityOf(action));
     let mboSet: psdi.mbo.MboSetRemote | null = null;
     try {
-        mboSet = maximo.getMboSet('ACTION', maximo.getSystemUserInfo());
+        mboSet = maximo.getMboSet('ACTION', currentUserInfo());
 
         if (action._delete) {
             updateProgress('Deleting action ' + action.action);
@@ -54,12 +110,12 @@ function deleteAction(mboSet: psdi.mbo.MboSetRemote, action: MaximoAction): void
 
 function addOrUpdateAction(mboSet: psdi.mbo.MboSetRemote, action: MaximoAction, key: string): void {
     setActionWhere(mboSet, action.action);
-    let mbo = mboSet.moveFirst();
+    const existing = mboSet.moveFirst();
 
     if (hasRetainDeclarations(action)) {
         let snapshot = readSnapshot(key);
-        if (!snapshot && mbo) {
-            snapshot = captureExistingState('actions', mbo.getUniqueIDValue());
+        if (!snapshot && existing) {
+            snapshot = captureExistingState('actions', existing.getUniqueIDValue());
             if (!snapshot) {
                 throw Error(
                     'Action ' + action.action + ' has an existing record whose state could not be captured, so its retained values cannot be preserved.'
@@ -74,6 +130,7 @@ function addOrUpdateAction(mboSet: psdi.mbo.MboSetRemote, action: MaximoAction, 
     // An existing action is updated in place, because Maximo refuses to delete one that an
     // escalation point refers to. A change of type is the exception: the action is recreated so
     // that no value the new type does not use is left behind.
+    let mbo = existing;
     if (mbo && toInternalSynonymValue('ACTIONTYPE', mbo.getString('TYPE'), mbo) !== toInternalSynonymValue('ACTIONTYPE', action.type, mbo)) {
         mboSet.deleteAll();
         mboSet.save();
@@ -93,6 +150,7 @@ function setActionWhere(mboSet: psdi.mbo.MboSetRemote, actionName: string): void
     const sqlf = new SqlFormat('action = :1');
     sqlf.setObject(1, 'ACTION', 'ACTION', actionName);
     mboSet.setWhere(sqlf.format());
+    mboSet.reset();
 }
 
 function applyActionValues(mbo: psdi.mbo.MboRemote, action: MaximoAction): void {
@@ -142,33 +200,30 @@ function applyActionValues(mbo: psdi.mbo.MboRemote, action: MaximoAction): void 
  */
 function applyActionGroups(mbo: psdi.mbo.MboRemote, actionGroups: MaximoActionGroup[]): void {
     const actionGroupSet = mbo.getMboSet('ACTION_MEMBERS');
-    const missing: { [sequence: string]: MaximoActionGroup } = {};
+    const rows = recordsByKey(actionGroupSet, (row) => String(row.getInt('SEQUENCE')));
+
     actionGroups.forEach(function (actionGroup: MaximoActionGroup): void {
-        missing[String(Number(actionGroup.sequence))] = actionGroup;
+        const sequence = String(Number(actionGroup.sequence));
+        const row = rows.get(sequence);
+        if (!row) {
+            const added = actionGroupSet.add();
+            setValue(added, 'MEMBER', actionGroup.member);
+            setValue(added, 'SEQUENCE', actionGroup.sequence);
+            return;
+        }
+        if (row.toBeDeleted()) {
+            row.undelete();
+        }
+        if (String(row.getString('MEMBER')) !== String(actionGroup.member)) {
+            setValue(row, 'MEMBER', actionGroup.member, MboConstants.NOACCESSCHECK);
+        }
+        rows.delete(sequence);
     });
 
-    let actionGroupMbo = actionGroupSet.moveFirst();
-    while (actionGroupMbo) {
-        const sequence = String(actionGroupMbo.getInt('SEQUENCE'));
-        const actionGroup = missing[sequence];
-        if (Object.prototype.hasOwnProperty.call(missing, sequence)) {
-            if (actionGroupMbo.toBeDeleted()) {
-                actionGroupMbo.undelete();
-            }
-            if (String(actionGroupMbo.getString('MEMBER')) !== String(actionGroup.member)) {
-                setValue(actionGroupMbo, 'MEMBER', actionGroup.member, MboConstants.NOACCESSCHECK);
-            }
-            delete missing[sequence];
-        } else if (!actionGroupMbo.toBeDeleted()) {
-            actionGroupMbo.delete();
+    rows.forEach(function (row: psdi.mbo.MboRemote): void {
+        if (!row.toBeDeleted()) {
+            row.delete();
         }
-        actionGroupMbo = actionGroupSet.moveNext();
-    }
-
-    Object.keys(missing).forEach(function (sequence: string): void {
-        const added = actionGroupSet.add();
-        setValue(added, 'MEMBER', missing[sequence].member);
-        setValue(added, 'SEQUENCE', missing[sequence].sequence);
     });
 }
 

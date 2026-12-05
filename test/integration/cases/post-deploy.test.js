@@ -48,7 +48,7 @@ export default {
 
         async function deploy(name, config, body) {
             scripts.push(name);
-            return client.deployScriptSource(scriptSource(Object.assign({ autoscript: name }, config), body), false);
+            return client.deployScriptSource(scriptSource(Object.assign({ autoscript: name }, config), body), false, { compatibilityMode: 'true' });
         }
 
         try {

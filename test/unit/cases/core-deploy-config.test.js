@@ -58,11 +58,17 @@ describe('deployConfig database configuration', () => {
         return {
             log,
             postConfig: post,
-            dbConfigRequired: async () => {
-                log.push('dbConfigRequired');
-                return required;
+            adminStatus: async () => {
+                log.push('adminStatus');
+                return {
+                    adminModeOn: false,
+                    configuring: false,
+                    configDBRequired: required,
+                    configDBRequiresAdminMode: adminMode,
+                    configDBLevel: !required ? 0 : adminMode ? 3 : 1,
+                    esig: {}
+                };
             },
-            dbConfigRequiresAdminMode: async () => adminMode,
             applyDBConfig: async () => log.push('applyDBConfig')
         };
     }
@@ -72,15 +78,15 @@ describe('deployConfig database configuration', () => {
         const { ui } = createRecordingUi();
 
         assert.strictEqual(await deployConfig(client, ui, OBJECTS), true);
-        assert.deepStrictEqual(client.log, ['dbConfigRequired']);
+        assert.deepStrictEqual(client.log, ['adminStatus']);
     });
 
-    it('accepts the legacy maxObjects name and a configuration passed as text', async () => {
+    it('accepts a configuration passed as text', async () => {
         const client = dbConfigClient();
         const { ui } = createRecordingUi();
 
-        assert.strictEqual(await deployConfig(client, ui, JSON.stringify({ maxObjects: [{ object: 'NVTEST' }] })), true);
-        assert.deepStrictEqual(client.log, ['dbConfigRequired']);
+        assert.strictEqual(await deployConfig(client, ui, JSON.stringify(OBJECTS)), true);
+        assert.deepStrictEqual(client.log, ['adminStatus']);
     });
 
     it('does not run without objects, with noDBConfig, or when the caller applies it separately', async () => {
@@ -113,6 +119,6 @@ describe('deployConfig database configuration', () => {
 
         assert.strictEqual(await deployConfig(client, ui, Object.assign({ noAdminMode: true }, OBJECTS)), false);
         assert.ok(!calls.some((call) => call.method === 'choose'));
-        assert.deepStrictEqual(client.log, ['dbConfigRequired']);
+        assert.deepStrictEqual(client.log, ['adminStatus']);
     });
 });

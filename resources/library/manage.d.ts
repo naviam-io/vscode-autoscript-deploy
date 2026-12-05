@@ -5,7 +5,7 @@ declare namespace Java {
    * Loads a Java class by its fully qualified name.
    * @param className The full package path (e.g., "com.example.MyClass")
    */
-  function type<T>(className: string): T;
+  function type<T = any>(className: string): T;
 }
 
 declare module com {

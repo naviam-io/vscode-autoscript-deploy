@@ -87,7 +87,8 @@ async function removeLegacyRecords(client) {
             messages: [{ msgGroup: MESSAGE_GROUP, msgKey: MESSAGE_KEY, value: 'removed', delete: true }],
             maxvars: [{ varName: MAXVAR_NAME, varType: 'SYSTEM', delete: true }]
         }),
-        false
+        false,
+        { compatibilityMode: 'true' }
     );
 }
 
@@ -153,7 +154,8 @@ export default {
                         }
                     ]
                 }),
-                false
+                false,
+                { compatibilityMode: 'true' }
             );
 
             assertEquals(deployed.status, 'success', 'Deploying the script reported ' + JSON.stringify(deployed));
@@ -185,7 +187,8 @@ export default {
                 scriptSource({
                     properties: [{ propName: INITIAL_PROPERTY_NAME, description: 'Legacy property with an initial value', initialPropValue: 'replaced', maxType: 'ALN' }]
                 }),
-                false
+                false,
+                { compatibilityMode: 'true' }
             );
 
             assertEquals(redeployed.status, 'success', 'Redeploying the initial value property reported ' + JSON.stringify(redeployed));
@@ -198,7 +201,8 @@ export default {
                     messages: [{ msgGroup: MESSAGE_GROUP, msgKey: MESSAGE_KEY, value: 'Legacy message value', delete: true }],
                     maxvars: [{ varName: MAXVAR_NAME, varType: 'SYSTEM', delete: true }]
                 }),
-                false
+                false,
+                { compatibilityMode: 'true' }
             );
 
             assertEquals(removed.status, 'success', 'Removing the legacy configuration reported ' + JSON.stringify(removed));

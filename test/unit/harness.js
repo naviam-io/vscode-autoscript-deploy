@@ -156,6 +156,9 @@ const JAVA_COLLECTIONS = {
 function loadScriptFunctions(relativeScriptPath, names, stubs) {
     const source = fs.readFileSync(path.join(REPO_ROOT, relativeScriptPath), 'utf8');
     stubs = Object.assign({ Java: JAVA_COLLECTIONS }, stubs);
+    if (!stubs.javaType) {
+        stubs.javaType = (name) => stubs.Java.type(name);
+    }
     const stubNames = Object.keys(stubs);
     const exported = names.map((name) => name + ': ' + name).join(', ');
     const bodies = extractFunctionSources(source, names).concat(extractStaticAssignments(source, names));
@@ -165,4 +168,43 @@ function loadScriptFunctions(relativeScriptPath, names, stubs) {
     return vm.runInThisContext(wrapper, { filename: relativeScriptPath })(...stubNames.map((name) => stubs[name]));
 }
 
-export { REPO_ROOT, collectFunctionDeclarations, extractFunctionSources, extractStaticAssignments, loadScriptFunctions };
+/*
+ * Evaluates the built resources/naviam.autoscript.library.js bundle in the current realm so
+ * returned objects and arrays match host prototypes in assert.deepStrictEqual, while keeping
+ * scriptConfig, NaviamAutoscriptLibrary and responseBody scoped to the invocation.
+ */
+function runLibraryBundle(stubs) {
+    const relativeScriptPath = 'resources/naviam.autoscript.library.js';
+    const source = fs.readFileSync(path.join(REPO_ROOT, relativeScriptPath), 'utf8');
+    const defaultTypes = { 'java.util.HashMap': JavaHashMap, 'java.util.HashSet': JavaHashSet };
+    const defaultJava = {
+        type: (name) => defaultTypes[name] || function () {}
+    };
+    const merged = Object.assign({ Java: defaultJava }, stubs);
+    const stubNames = Object.keys(merged);
+    const scope = {};
+    const wrapper =
+        '(function (' +
+        stubNames.join(', ') +
+        ') {\nvar NaviamAutoscriptLibrary, responseBody;\n' +
+        source +
+        '\nreturn { library: NaviamAutoscriptLibrary || this.NaviamAutoscriptLibrary, scriptConfig: typeof scriptConfig !== "undefined" ? scriptConfig : undefined, responseBody: responseBody };\n})';
+
+    return vm
+        .runInThisContext(wrapper, { filename: relativeScriptPath })
+        .apply(scope, stubNames.map((name) => merged[name]));
+}
+
+function loadLibrary(stubs) {
+    return runLibraryBundle(stubs).library;
+}
+
+export {
+    REPO_ROOT,
+    collectFunctionDeclarations,
+    extractFunctionSources,
+    extractStaticAssignments,
+    loadLibrary,
+    loadScriptFunctions,
+    runLibraryBundle
+};

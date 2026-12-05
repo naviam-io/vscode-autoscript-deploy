@@ -2,7 +2,7 @@
 
 Deploy [Maximo Automation Scripts](https://www.ibm.com/docs/en/masv-and-l/maximo-manage/cd?topic=developing-automation-scripts), inspection forms, reports, screen definitions and Maximo configuration directly from Visual Studio Code. Scripts may be written in JavaScript, Python or TypeScript, and several resources can be deployed together in order with a deployment manifest.
 
-The extension allows developers to describe the automation script through the use of a `scriptConfig` variable and then deploy the script directly to Maximo from Visual Studio Code. The provided `NAVIAM.AUTOSCRIPT.DEPLOY` automation script provides support for build pipelines and automated deployment of automation scripts from a Git repository.
+The extension allows developers to describe the automation script through the use of a `scriptConfig` variable and then deploy the script directly to Maximo from Visual Studio Code. The provided `NAVIAM.AUTOSCRIPT.LIBRARY` automation script provides support for build pipelines and automated deployment from a Git repository.
 
 # Table of Contents
 - [VS Code Maximo Developer Tools](#vs-code-maximo-developer-tools)
@@ -16,6 +16,7 @@ The extension allows developers to describe the automation script through the us
     - [Logging Settings](#logging-settings)
   - [Maximo Configuration](#maximo-configuration)
     - [Maximo Configuration Details](#maximo-configuration-details)
+  - [Deprecated Features](#deprecated-features)
   - [scriptConfig Variable](#scriptconfig-variable)
     - [On Deploy Properties](#on-deploy-properties)
     - [JSON Deploy File](#json-deploy-file)
@@ -81,6 +82,7 @@ The following are settings available under the `Naviam > Maximo` group.
 | Allow Untrusted Certs             | false               | When checked, ignores SSL validation rules.                                                                                                                                 |
 | API Key                           |                     | The Maximo API key that will be used to access Maximo. If provided, the user name and password are ignored if configured.                                                   |
 | Configuration Timeout             | 5                   | The number of minutes to wait for the configuration to complete.                                                                                                            |
+| Compatibility Mode                | false               | Allow the [deprecated features](#deprecated-features).                                                                                                                      |
 | Context                           | maximo              | The part of the URL that follows the hostname, by default it is `maximo`.                                                                                                   |
 | Custom CA                         |                     | The full chain for the server CA in PEM format.                                                                                                                             |
 | Debug Port                        | 4711                | The debug port for connecting a remote debugger for automation scripts.                                                                                                     |
@@ -125,6 +127,7 @@ The `password` and `apiKey` attributes will be automatically encrypted on save. 
     "apiKey":"A Maximo API key",
     "allowUntrustedCerts":true|false,
     "configurationTimeout": 5,
+    "compatibilityMode": false,
     "timeout":30,
     "ca":"A PEM formatted CA",
     "maxauthOnly":true|false,
@@ -189,24 +192,33 @@ For log streaming, any user that is in the Maximo Administrators group or has be
 
 As part of the configuration, an integration object named `NAVIAM_UTILS` is created and the automation scripts listed below are also created.
 
-| Script                           | Description                                                                                         |
-| :------------------------------- | :-------------------------------------------------------------------------------------------------- |
-| NAVIAM.AUTOSCRIPT.ADMIN          | Script for managing Maximo administrative actions.                                                  |
-| NAVIAM.AUTOSCRIPT.DBC            | Script to extract object configurations as DBC.                                                     |
-| NAVIAM.AUTOSCRIPT.DEPLOY         | The primary script used for deploying and managing automation scripts.                              |
-| NAVIAM.AUTOSCRIPT.DEPLOY.HISTORY | Created after the first script is deployed. Contains a JSON with a history of all scripts deployed. |
-| NAVIAM.AUTOSCRIPT.EXTRACT        | Script for extracting scripts from Maximo.                                                          |
-| NAVIAM.AUTOSCRIPT.FORM           | Script for managing inspection forms.                                                               |
-| NAVIAM.AUTOSCRIPT.LIBRARY        | Script library for applying deployment object defined in JSON deploy files.                         |
-| NAVIAM.AUTOSCRIPT.LOGGING        | Script for streaming the Maximo log.                                                                |
-| NAVIAM.AUTOSCRIPT.OBJECTS        | Script to extract JSON object configurations.                                                       |
-| NAVIAM.AUTOSCRIPT.REPORT         | Script for managing BIRT reports.                                                                   |
-| NAVIAM.AUTOSCRIPT.SCREENS        | Script for managing Maximo screen definitions.                                                      |
-| NAVIAM.AUTOSCRIPT.STORE          | Script for managing the storage of the deploy history.                                              |
+| Script                           | Description                                                                                                                   |
+| :------------------------------- | :---------------------------------------------------------------------------------------------------------------------------- |
+| NAVIAM.AUTOSCRIPT.DBC            | Script to extract object configurations as DBC.                                                                               |
+| NAVIAM.AUTOSCRIPT.DEBUG          | Script for managing the remote debugger agent in Maximo.                                                                      |
+| NAVIAM.AUTOSCRIPT.DEPLOY.HISTORY | Created when `compatibilityMode` is enabled. Contains a JSON history of deployed scripts.                                     |
+| NAVIAM.AUTOSCRIPT.LEGACY         | Quarantined compatibility script for deprecated script deployment features when `compatibilityMode` is enabled.               |
+| NAVIAM.AUTOSCRIPT.LIBRARY        | Unified runtime for deploying and extracting scripts, screens, inspection forms, BIRT reports, configuration and admin tasks. |
+| NAVIAM.AUTOSCRIPT.LOGGING        | Script for streaming the Maximo log.                                                                                          |
+
+## Deprecated Features
+
+Deprecated features fail by default. Set `naviam.maximo.compatibilityMode` (`compatibilityMode` in `.devtools-config.json`, `--compatibilityMode` in the CLI) to `true` to use them while you migrate. A deprecated feature is only guaranteed to be kept for 3 months after the release that deprecates it.
+
+| Deprecated feature                                                                 | Replacement                                                            |
+| :--------------------------------------------------------------------------------- | :--------------------------------------------------------------------- |
+| Inline `properties`, `maxvars` and `messages` in `scriptConfig`                    | A [JSON deploy file](#json-deploy-file)                                |
+| `onDeploy`, `onDeployScript` and `<name>-deploy` / `<name>.deploy` sidecar scripts | A manifest `"kind": "deployScript"` entry                              |
+| `varname` in `autoScriptVars`                                                      | `varName`                                                              |
+| `<name>.predeploy.json` files                                                      | `objects` in the JSON deploy file, or a manifest `configuration` entry |
+| Manifest entries without a `kind`                                                  | Entries with a `kind`, see [Entry Kinds](#entry-kinds)                 |
+| Script deployment history, `NAVIAM.AUTOSCRIPT.DEPLOY.HISTORY`                      | None                                                                   |
 
 ## scriptConfig Variable
 
 Each script must define a variable named `scriptConfig` that is a JSON object describing how to deploy the script. The extension uses these values to populate the corresponding values of the `AUTOSCRIPT` and `SCRIPTLAUNCHPOINT` Maximo Business Objects. At a minimum the `autoscript` attribute is required, all other attributes are optional. All configuration attributes are available and are defined by their label name without spaces, in camel case. The example below provides the basic structure.
+
+> **Deprecated:** inline `properties`, `maxvars` and `messages`, `onDeploy`, `onDeployScript` and `varname` fail unless `compatibilityMode` is enabled, see [Deprecated Features](#deprecated-features).
 
 A `properties`, `maxvars`, or `messages` property may be included within the `scriptConfig`. Each of these is a JavaScript array (enclosed in brackets `[]`), of objects with each property corresponding to the Maximo attribute name for the value. Each value in the array will create or update a Maximo `property`, `maxvars`, or `message`. A special property of `"delete":"true"` can be specified to delete a `property`, `maxvar`, or `message` in the target system. For a `property` entry a property of `initialPropValue` can be provided to set the initial value of the property if it does not already exist in the system.
 
@@ -232,7 +244,7 @@ When using a script for deploy actions, that script file may be named the same a
 
 As of version `1.13.0` a JSON document can be used to define select objects to deploy along with the script. Providing a JSON file with the same name as the primary script, with a `.json` file extension will cause the tooling to deploy the objects defined in the JSON document along with the script.
 
-Currently Actions, Cron Tasks, Domains, End Points, Enterprise Services, Escalations, Integration Objects, Loggers, Maximo Objects, Messages, Presentation Changes, Properties, Publish Channels and Queries are available. The JSON schemas for these objects are provided in the project under the `.vscode` directory and your `.vscode/settings.json` will be updated to provide intellisense support in configuration json files.
+Currently Actions, Conditions, Cron Tasks, Domains, End Points, Enterprise Services, Escalations, Integration Objects, Loggers, Maximo Objects, Messages, Presentation Changes, Properties, Publish Channels, Queries, Security Groups, Service Authorizations and Variables are available. The JSON schemas for these objects are provided in the project under the `.vscode` directory and your `.vscode/settings.json` will be updated to provide intellisense support in configuration json files.
 
 A JSON deploy file can also be deployed on its own by opening it and selecting `Deploy to Maximo`. Attributes that the target Maximo version does not have are skipped and noted in the log.
 
@@ -261,7 +273,7 @@ As of version `1.14.0` there is support for a JSON deploy file that is applied p
 
 As of version `1.23.0` support was added for deploy and predeploy file validation.
 
-The pre-deploy file is a legacy format that only declares Maximo objects. Maximo objects now belong in the JSON deploy file under `objects`, which also supports `_retain`, see [Deploying Maximo Objects](#deploying-maximo-objects). The pre-deploy file and its schema keep working unchanged.
+> **Deprecated:** the pre-deploy file fails unless `compatibilityMode` is enabled, see [Deprecated Features](#deprecated-features). Maximo objects belong in the JSON deploy file under `objects`, which also supports `_retain`, see [Deploying Maximo Objects](#deploying-maximo-objects).
 
 For example if a script is contained in a file named `example.js` the pre-deploy JSON file will be named `example.predeploy.json`.
 
@@ -300,7 +312,7 @@ Below is an example deploy JSON that will create or update two messages and a pr
 
 #### Retaining Customer Values
 
-A product usually ships the same deploy file for the first installation and for every upgrade. Without further markers, an upgrade overwrites every value the customer changed after installation. The `_retain` property lists the values that the customer owns once the record exists in Maximo. It is currently supported for actions, cron tasks, domains, end points, enterprise services, escalations, external systems, integration objects, loggers, Maximo objects, messages, properties, publish channels and queries.
+A product usually ships the same deploy file for the first installation and for every upgrade. Without further markers, an upgrade overwrites every value the customer changed after installation. The `_retain` property lists the values that the customer owns once the record exists in Maximo. It is currently supported for actions, applications, conditions, cron tasks, domains, end points, enterprise services, escalations, external systems, integration objects, loggers, Maximo objects, messages, properties, publish channels, queries, security groups, service authorizations and variables.
 
 ```json
 {
@@ -374,7 +386,7 @@ The JSON schema offers only the properties that can be retained. If a deployment
 
 #### Deploying Maximo Objects
 
-Maximo objects, with their attributes, relationships and indexes, are declared under `objects` in a JSON deploy file. When the file is deployed, by default Maximo will be placed in Admin Mode if required and a database configuration performed. The top level boolean properties `noAdminMode` and `noDBConfig` can be set to not perform a configuration if it requires Admin Mode or skip the database configuration completely. A file deployed as a `configuration` entry of a deployment manifest leaves the database configuration to a `databaseConfiguration` entry.
+Maximo objects, with their attributes, lookup maps, relationships and indexes, are declared under `objects` in a JSON deploy file. When the file is deployed, by default Maximo will be placed in Admin Mode if required and a database configuration performed. The top level boolean properties `noAdminMode` and `noDBConfig` can be set to not perform a configuration if it requires Admin Mode or skip the database configuration completely. A file deployed as a `configuration` entry of a deployment manifest leaves the database configuration to a `databaseConfiguration` entry.
 
 ```json
 {
@@ -385,7 +397,19 @@ Maximo objects, with their attributes, relationships and indexes, are declared u
             "description": "Example table",
             "_retain": ["description"],
             "attributes": [
-                { "attribute": "NOTE", "description": "Note", "title": "Note", "type": "ALN", "length": 50, "_retain": ["length", "title"] }
+                { "attribute": "NOTE", "description": "Note", "title": "Note", "type": "ALN", "length": 50, "_retain": ["length", "title"] },
+                { "attribute": "SITEID", "description": "Site", "title": "Site", "sameAsObject": "SITE", "sameAsAttribute": "SITEID" },
+                {
+                    "attribute": "ASSETNUM",
+                    "description": "Asset",
+                    "title": "Asset",
+                    "sameAsObject": "ASSET",
+                    "sameAsAttribute": "ASSETNUM",
+                    "lookupMaps": [
+                        { "targetAttribute": "ASSETNUM", "sourceObject": "ASSET", "sourceKey": "ASSETNUM", "sequence": 1, "allowNull": false },
+                        { "targetAttribute": "SITEID", "sourceObject": "ASSET", "sourceKey": "SITEID", "sequence": 2, "_retain": ["allowNull"] }
+                    ]
+                }
             ],
             "relationships": [
                 { "relationship": "EXAMPLEWO", "child": "WORKORDER", "whereClause": "wonum = :wonum", "_retain": ["whereClause"] }
@@ -395,7 +419,7 @@ Maximo objects, with their attributes, relationships and indexes, are declared u
 }
 ```
 
-An object, attribute or relationship takes its own `_retain`. The values only set when the object is created, such as `persistent` or `uniqueColumn`, cannot be retained, and neither can indexes.
+An object, attribute, relationship or lookup map takes its own `_retain`. The values only set when the object is created, such as `persistent` or `uniqueColumn`, cannot be retained, and neither can indexes.
 
 > Note: When deploying a Maximo Object with Admin Mode and Database Configuration, the user must have Maximo permissions to place Maximo in Admin Mode and run Database Configuration.
 
@@ -566,18 +590,18 @@ Paths may be relative or fully qualified. A relative path is resolved against th
 
 Each entry declares what it is with a `kind`, and is deployed as exactly that. A script entry deploys only the script itself, so its predeploy and deploy JSON files are listed as their own `configuration` entries.
 
-| `kind`                  | Accepts                 | What it does                                                                                       |
-| :---------------------- | :---------------------- | :------------------------------------------------------------------------------------------------- |
-| `configuration`         | `.json`                 | Applies a JSON deploy file.                                                                        |
-| `databaseConfiguration` | *no path*               | Applies any pending database configuration, taking Admin Mode if Maximo requires it and you agree. |
-| `automationScript`      | `.ts` `.js` `.py` `.jy` | Deploys the script. A TypeScript script is built first.                                            |
-| `deployScript`          | `.ts` `.js` `.py` `.jy` | Installs the script in Maximo, runs it once, then removes it.                                      |
-| `inspectionForm`        | `.json`                 | Deploys an inspection form.                                                                        |
-| `screen`                | `.xml`                  | Deploys a screen definition.                                                                       |
-| `report`                | `.rptdesign`            | Deploys a BIRT report.                                                                             |
-| `manifest`              | `.json`                 | Deploys another manifest at that point, as if its entries were listed here.                        |
+| `kind`                  | Accepts                 | What it does                                                                                                                                   |
+| :---------------------- | :---------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------- |
+| `configuration`         | `.json`                 | Applies a JSON deploy file.                                                                                                                    |
+| `databaseConfiguration` | *no path*               | Applies any pending database configuration, taking Admin Mode if Maximo requires it and you agree.                                             |
+| `automationScript`      | `.ts` `.js` `.py` `.jy` | Deploys the script. A TypeScript script is built first.                                                                                        |
+| `deployScript`          | `.ts` `.js` `.py` `.jy` | Installs the script in Maximo, runs it once, then removes it. Deprecated `scriptConfig` properties fail unless `compatibilityMode` is enabled. |
+| `inspectionForm`        | `.json`                 | Deploys an inspection form.                                                                                                                    |
+| `screen`                | `.xml`                  | Deploys a screen definition.                                                                                                                   |
+| `report`                | `.rptdesign`            | Deploys a BIRT report.                                                                                                                         |
+| `manifest`              | `.json`                 | Deploys another manifest at that point, as if its entries were listed here.                                                                    |
 
-> Entries without a `kind` are deprecated. They still deploy as before, with a script also deploying its predeploy and deploy JSON files, so existing manifests keep working and can be migrated one entry at a time. Deploying such a manifest shows a notification, and the log names each entry to update.
+> Entries without a `kind` are deprecated, and a manifest with one deploys nothing unless `compatibilityMode` is enabled, see [Deprecated Features](#deprecated-features). With it, they deploy as before, with a script also deploying its predeploy and deploy JSON files, and the log names each entry to update.
 
 #### Disabling an Entry
 
@@ -629,7 +653,7 @@ To extract the screens from Maximo, bring up the Visual Studio Code Command Pale
 
 ### Extracted Metadata
 
-As of version `1.6.0` extracted screens will include a `metadata` tag that contains the conditional properties configuration. It also includes the security group and condition definitions that support creating the security group if it doesn't exist and creating _or_ updating the conditional expressions. The `metadata` tag is removed as part of the import process and will error if you attempt to import the exported presentation XML through the front end user interface.
+Extracted screens no longer include the `metadata` tag. Conditional properties are deployed and extracted as JSON with the application, under `applications[].signatureOptions[].conditionalProperties`, and the conditions they use under `conditions`. The conditions and security groups must already exist, so list `conditions` before `applications` in a deployment and after them in a removal: a file's types are processed in the order they appear. A screen that still contains a `metadata` tag is deployed as before, with a deprecation warning: the tag replaces every conditional property of the application.
 
 ## Extract Inspection Forms
 
@@ -650,24 +674,32 @@ Reports are saved to the directory specified in the `Extract Reports Location` s
 
 To extract JSON deploy files from Maximo, bring up the Visual Studio Code Command Palette (`View > Command Palette...` or `⌘ + shift + p` or `ctrl + shift + p`) and select `Extract Maximo JSON`. A list of available object types to extract will be displayed. The list includes object types found in the table below.
 
-| Type                | Description                                                            |
-| :------------------ | :--------------------------------------------------------------------- |
-| Actions             | Maximo actions                                                         |
-| Cron Tasks          | Maximo cron tasks, including instances and parameter                   |
-| Domains             | Domains and the domain values                                          |
-| End Points          | Maximo integration end points and their property values                |
-| Enterprise Services | Enterprise services, with their nested objects and processing rules    |
-| Escalations         | Maximo escalations                                                     |
-| External Systems    | External systems, with their channels, services and controls           |
-| Integration Objects | Maximo integration object structures                                   |
-| Loggers             | Maximo logger definitions                                              |
-| Messages            | Maximo messages                                                        |
-| Objects             | Maximo objects, including attributes, relationships and indexes        |
-| Properties          | Maximo system properties                                               |
-| Publish Channels    | Publish channels, with their integration controls and processing rules |
-| Queries             | Maximo queries                                                         |
+| Type                   | Description                                                                                       |
+| :--------------------- | :------------------------------------------------------------------------------------------------ |
+| Actions                | Maximo actions                                                                                    |
+| Applications           | Maximo applications, with their signature options, conditional properties and document folders    |
+| Conditions             | Maximo conditions                                                                                 |
+| Cron Tasks             | Maximo cron tasks, including instances and parameter                                              |
+| Domains                | Domains and the domain values                                                                     |
+| End Points             | Maximo integration end points and their property values                                           |
+| Enterprise Services    | Enterprise services, with their nested objects and processing rules                               |
+| Escalations            | Maximo escalations                                                                                |
+| External Systems       | External systems, with their channels, services and controls                                      |
+| Integration Objects    | Maximo integration object structures                                                              |
+| Loggers                | Maximo logger definitions                                                                         |
+| Messages               | Maximo messages                                                                                   |
+| Objects                | Maximo objects, including attributes, relationships and indexes                                   |
+| Presentation Changes   | The changes that turn a baseline screen definition XML into the application's current screen     |
+| Properties             | Maximo system properties                                                                          |
+| Publish Channels       | Publish channels, with their integration controls and processing rules                            |
+| Queries                | Maximo queries                                                                                    |
+| Security Groups        | Security groups, with their application authorizations and data restrictions                      |
+| Service Authorizations | Signature options that authorize calls to service methods                                         |
+| Variables              | Maximo variables, with their values                                                               |
 
 Once the type has been selected a list of available objects will be displayed and the list desired objects can be selected. Once the list of objects is selected click the `OK` button to extract the configurations. If a script file is open, the results are added to the script's `.json` deploy file, which is created if it does not exist. If a JSON deploy file is open, the results are added to that file. Otherwise, including when the open file is a deployment manifest or an inspection form, the results are copied to the clipboard and can be pasted into a JSON deploy file later.
+
+`Presentation Changes` extracts one application at a time. After the application is selected, pick the screen definition XML to compare with, such as the screen as the product shipped it, from the workspace or with `Browse…`. The result is the `presentations` changes that turn that baseline into the screen currently in Maximo. Every element of both screens needs a unique `id`, which rules out system presentations such as `TOOLBOX`. When the screens are the same, nothing is extracted.
 
 ## Extract DBC Files
 

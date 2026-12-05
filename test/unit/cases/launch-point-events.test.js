@@ -1,5 +1,5 @@
 /*
- * Unit tests for the launch point event mapping in resources/naviam.autoscript.deploy.js.
+ * Unit tests for the launch point event mapping in resources/naviam.autoscript.library.js.
  *
  * A launch point declares which Maximo event it fires on with a set of boolean flags, exactly one
  * of which is expected to be set. Maximo stores the choice as a numeric code, so deploying a launch
@@ -11,18 +11,19 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert';
 import { loadScriptFunctions } from '../harness.js';
 
-const DEPLOY_SCRIPT = 'resources/naviam.autoscript.deploy.js';
+const LIBRARY_SCRIPT = 'resources/naviam.autoscript.library.js';
+const LEGACY_SCRIPT = 'resources/naviam.autoscript.legacy.js';
 
-function ScriptError(reason, message) {
-    this.reason = reason;
-    this.message = message;
-}
+const { objectLaunchPointEventType, objectSaveActions, objectSaveEventContext, attributeLaunchPointEvent } = loadScriptFunctions(LIBRARY_SCRIPT, [
+    'ScriptError',
+    'firstFlagSet',
+    'objectLaunchPointEventType',
+    'objectSaveActions',
+    'objectSaveEventContext',
+    'attributeLaunchPointEvent'
+]);
 
-const { objectLaunchPointEventType, objectSaveActions, objectSaveEventContext, attributeLaunchPointEvent, shouldDeleteDeployScript } = loadScriptFunctions(
-    DEPLOY_SCRIPT,
-    ['objectLaunchPointEventType', 'objectSaveActions', 'objectSaveEventContext', 'attributeLaunchPointEvent', 'shouldDeleteDeployScript', 'firstFlagSet'],
-    { ScriptError }
-);
+const { shouldDeleteDeployScript } = loadScriptFunctions(LEGACY_SCRIPT, ['shouldDeleteDeployScript'], {});
 
 describe('objectLaunchPointEventType', () => {
     it('maps each event flag to the code Maximo stores', () => {

@@ -1,0 +1,21 @@
+{
+    "securityGroups": [
+        {
+            "groupName": "NAVIAM_TEST_SG",
+            "description": "Naviam integration test group",
+            "defaultApp": "SECURGROUP",
+            "authAllSites": true,
+            "nullRepFac": false,
+            "passwordDuration": 90,
+            "applicationAuthorizations": [
+                { "app": "SECURGROUP", "optionName": "SAVE" },
+                { "app": "SECURGROUP", "optionName": "READ" },
+                { "app": "MXAPIASSET", "optionName": "READ" }
+            ],
+            "dataRestrictions": [
+                { "app": "SECURGROUP", "objectName": "MAXGROUP", "attributeName": "DESCRIPTION", "type": "!ATTR!", "restriction": "!READONLY!" },
+                { "objectName": "ASSET", "attributeName": "DESCRIPTION", "type": "!ATTR!", "restriction": "!HIDDEN!", "reevaluate": false }
+            ]
+        }
+    ]
+}

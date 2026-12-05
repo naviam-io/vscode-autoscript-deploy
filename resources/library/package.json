@@ -1,6 +1,22 @@
 {
+    "name": "@naviam/maximo-dev-tools-library",
+    "version": "26.12.0",
+    "description": "TypeScript Nashorn runtime and deployment library for Maximo Developer Tools.",
+    "main": "src/index.ts",
+    "types": "src/index.ts",
+    "publishConfig": {
+        "registry": "https://pkgs.dev.azure.com/naviamio/_packaging/naviamio/npm/registry/"
+    },
+    "files": [
+        "src",
+        "*.d.ts",
+        "runtime-globals.ts",
+        "schemas/manifest-schema.json",
+        "schemas/deploy-schema.json"
+    ],
     "scripts": {
         "lint": "eslint .",
+        "prepack": "node -e \"const fs=require('fs');fs.mkdirSync('schemas',{recursive:true});for(const f of ['manifest-schema.json','deploy-schema.json'])fs.copyFileSync('../../schemas/'+f,'schemas/'+f)\"",
         "pretest": "npm run lint",
         "webpack": "webpack --mode production",
         "webpack-dev": "webpack --mode development --watch",
@@ -15,24 +31,11 @@
         "@babel/runtime": "^7.29.7",
         "@babel/traverse": "^7.29.8",
         "babel-loader": "^10.1.1",
-        "buffer": "^6.0.3",
-        "crypto-browserify": "^3.12.1",
-        "grpc-tools": "^1.13.1",
-        "node-polyfill-webpack-plugin": "^4.1.0",
-        "path-browserify": "^1.0.1",
-        "process": "^0.11.10",
-        "stream-browserify": "^3.0.0",
+        "core-js": "^3.50.0",
         "terser-webpack-plugin": "^5.6.1",
         "ts-loader": "^9.6.2",
         "typescript": "^6.0.3",
         "webpack": "^5.111.1",
         "webpack-cli": "^6.0.1"
-    },
-    "dependencies": {
-        "core-js": "^3.50.0",
-        "es6-promise": "^4.2.8",
-        "regenerator-runtime": "^0.14.1",
-        "semver": "^7.8.5",
-        "ws": "^8.22.0"
     }
 }

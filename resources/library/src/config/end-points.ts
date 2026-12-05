@@ -1,7 +1,21 @@
 /// <reference path="../../globals.d.ts" />
 /// <reference path="../../manage-facade.d.ts" />
 
-import { arrayOrEmpty, close, rejectDuplicates, requireKeys, setValue, updateProgress, valueOrDefault } from '../core/util';
+import {
+    arrayOrEmpty,
+    close,
+    currentUserInfo,
+    extractChildren,
+    listRecords,
+    recordsByKey,
+    rejectDuplicates,
+    requireKeys,
+    setValue,
+    SummaryItem,
+    updateProgress,
+    valueOrDefault,
+    withMboById
+} from '../core/util';
 import { applyRetainedValues, hasRetainDeclarations, retainIdentityOf } from '../core/retained-values';
 import { deleteSnapshot, readSnapshot, snapshotKey, writeSnapshot } from '../core/snapshot-store';
 import { captureExistingState } from '../core/capture';
@@ -12,12 +26,44 @@ var SqlFormat = Java.type('psdi.mbo.SqlFormat');
 /** The Maximo object an end point snapshot is keyed by. */
 export const SNAPSHOT_OBJECT = 'MAXENDPOINT';
 
+export function list(): SummaryItem[] {
+    return listRecords('MAXENDPOINT', ['ENDPOINTNAME', 'DESCRIPTION'], 'ENDPOINTNAME');
+}
+
+/** An encrypted property, whose VALUE is read-only, is extracted as its decrypted PASSWORD. */
+export function extract(id: string | number): Record<string, any> | null {
+    return withMboById('MAXENDPOINT', id, function (endPointMbo: psdi.mbo.MboRemote): Record<string, any> {
+        const endPoint: Record<string, any> = {
+            endPointName: endPointMbo.getString('ENDPOINTNAME'),
+            description: endPointMbo.getString('DESCRIPTION'),
+            handlerName: endPointMbo.getString('HANDLERNAME')
+        };
+
+        const properties = extractChildren(endPointMbo, 'MAXENDPOINTDTL', null, 'PROPERTY', function (detail: psdi.mbo.MboRemote): Record<string, any> {
+            const property: Record<string, any> = { property: detail.getString('PROPERTY') };
+            if ((detail as any).getMboValueData('VALUE').isReadOnly()) {
+                property.password = detail.getString('PASSWORD');
+            } else {
+                property.value = detail.getString('VALUE');
+            }
+            property.allowOverride = detail.getBoolean('ALLOWOVERRIDE');
+            return property;
+        });
+
+        if (properties.length > 0) {
+            endPoint.properties = properties;
+        }
+
+        return endPoint;
+    });
+}
+
 export function process(endPoint: MaximoEndPoint): void {
     const maximo: psdi.server.MXServer = MXServer.getMXServer();
     const key = snapshotKey(SNAPSHOT_OBJECT, retainIdentityOf(endPoint));
     let mboSet: psdi.mbo.MboSetRemote | null = null;
     try {
-        mboSet = maximo.getMboSet('MAXENDPOINT', maximo.getSystemUserInfo());
+        mboSet = maximo.getMboSet('MAXENDPOINT', currentUserInfo());
 
         if (endPoint._delete) {
             updateProgress('Deleting end point ' + endPoint.endPointName);
@@ -37,10 +83,9 @@ export function process(endPoint: MaximoEndPoint): void {
 
 function deleteEndPoint(mboSet: psdi.mbo.MboSetRemote, endPoint: MaximoEndPoint): void {
     const mbo = findEndPoint(mboSet, endPoint.endPointName);
-    if (mbo) {
-        mbo.delete();
-        mboSet.save();
-    }
+    if (!mbo) return;
+    mbo.delete();
+    mboSet.save();
 }
 
 function addOrUpdateEndPoint(mboSet: psdi.mbo.MboSetRemote, endPoint: MaximoEndPoint, key: string): void {
@@ -85,16 +130,10 @@ function applyEndPointProperties(mbo: psdi.mbo.MboRemote, endPoint: MaximoEndPoi
         return;
     }
 
-    const rows: Record<string, psdi.mbo.MboRemote> = {};
-    const detailSet = mbo.getMboSet('MAXENDPOINTDTL');
-    let row = detailSet.moveFirst();
-    while (row) {
-        rows[row.getString('PROPERTY')] = row;
-        row = detailSet.moveNext();
-    }
+    const rows = recordsByKey(mbo.getMboSet('MAXENDPOINTDTL'), (row) => row.getString('PROPERTY'));
 
     endPoint.properties.forEach(function (property: MaximoEndPointProperty): void {
-        const detail = rows[property.property];
+        const detail = rows.get(property.property);
         if (!detail) {
             throw Error(
                 'End point ' + endPoint.endPointName + ' property ' + property.property + ' is not defined by the handler ' + mbo.getString('HANDLERNAME') + '.'
@@ -118,10 +157,11 @@ function applyEndPointProperties(mbo: psdi.mbo.MboRemote, endPoint: MaximoEndPoi
     });
 }
 
-function findEndPoint(mboSet: psdi.mbo.MboSetRemote, endPointName: string): psdi.mbo.MboRemote {
+function findEndPoint(mboSet: psdi.mbo.MboSetRemote, endPointName: string): psdi.mbo.MboRemote | null {
     const sqlf = new SqlFormat('endpointname = :1');
     sqlf.setObject(1, 'MAXENDPOINT', 'ENDPOINTNAME', endPointName);
     mboSet.setWhere(sqlf.format());
+    mboSet.reset();
     return mboSet.moveFirst();
 }
 

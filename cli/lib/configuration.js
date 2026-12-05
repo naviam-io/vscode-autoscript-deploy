@@ -57,7 +57,8 @@ export function resolveConfiguration(command, args, settings, settingsFile) {
             allowAdminMode: pick(args.allowAdminMode, settings.deploy.allowAdminMode),
             allowEsigDisable: pick(args.allowEsigDisable, settings.deploy.allowEsigDisable),
             retainedSnapshots: pick(args.retainedSnapshots, settings.deploy.retainedSnapshots),
-            configurationTimeout: pick(args['config-timeout'], settings.deploy.configurationTimeout)
+            configurationTimeout: pick(args['config-timeout'], settings.deploy.configurationTimeout),
+            compatibilityMode: Boolean(pick(args.compatibilityMode, settings.deploy.compatibilityMode))
         });
         break;
     case 'log':
@@ -73,7 +74,8 @@ export function resolveConfiguration(command, args, settings, settingsFile) {
             file: pick(args.file, settings.extract.file),
             dbcType: pick(args.dbcType, settings.extract.dbcType),
             where: pick(args.where, settings.extract.where),
-            object: pick(args.object, settings.extract.object)
+            object: pick(args.object, settings.extract.object),
+            baseline: pick(args.baseline, settings.extract.baseline)
         });
         break;
     }
@@ -175,6 +177,14 @@ function validateExtract(config) {
     }
 
     const type = typeof config.type === 'string' ? config.type.toLowerCase() : config.type;
+    if (findConfigurationType(type)?.baseline) {
+        if (config.name.length !== 1) {
+            throw new Error(`A ${config.type} extract takes exactly one --name.`);
+        }
+        if (!config.baseline || !isReadableFile(resolveBaselineFile(config))) {
+            throw new Error(`A ${config.type} extract needs --baseline, a readable screen definition XML to compare with.`);
+        }
+    }
     if (FILE_EXTRACT_TYPES.includes(type) || findConfigurationType(type)) {
         return;
     }
@@ -212,6 +222,13 @@ function validateExtract(config) {
  */
 export function resolveDeployFile(config) {
     return path.isAbsolute(config.file) ? path.resolve(config.file) : path.resolve(config.directory, config.file);
+}
+
+/**
+ * The absolute path of the baseline file: a relative file is relative to the extract directory.
+ */
+export function resolveBaselineFile(config) {
+    return path.resolve(config.directory, config.baseline);
 }
 
 function isReadableFile(file) {

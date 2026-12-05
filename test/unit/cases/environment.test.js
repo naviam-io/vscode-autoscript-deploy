@@ -91,11 +91,18 @@ describe('resolveEnvironment', () => {
     });
 
     it('keeps an explicit false from the selected environment', () => {
-        const enabled = fakeSettings({ 'maximo.useSSL': true, 'maximo.maxauthOnly': true, 'maximo.allowUntrustedCerts': true });
-        const env = resolveEnvironment({ host: 'localhost', useSSL: false, maxauthOnly: false, allowUntrustedCerts: false }, enabled);
+        const enabled = fakeSettings({ 'maximo.useSSL': true, 'maximo.maxauthOnly': true, 'maximo.allowUntrustedCerts': true, 'maximo.compatibilityMode': true });
+        const env = resolveEnvironment({ host: 'localhost', useSSL: false, maxauthOnly: false, allowUntrustedCerts: false, compatibilityMode: false }, enabled);
         assert.strictEqual(env.useSSL, false);
         assert.strictEqual(env.maxauthOnly, false);
         assert.strictEqual(env.allowUntrustedCerts, false);
+        assert.strictEqual(env.compatibilityMode, false);
+    });
+
+    it('defaults compatibilityMode to false and falls back to maximo.compatibilityMode when unset on the environment', () => {
+        assert.strictEqual(resolveEnvironment({ host: 'localhost' }, fakeSettings()).compatibilityMode, false);
+        assert.strictEqual(resolveEnvironment({ host: 'localhost' }, fakeSettings({ 'maximo.compatibilityMode': true })).compatibilityMode, true);
+        assert.strictEqual(resolveEnvironment({ host: 'localhost', compatibilityMode: true }, fakeSettings({ 'maximo.compatibilityMode': false })).compatibilityMode, true);
     });
 
     it('falls back to the settings API key when the selected environment has no credentials', () => {

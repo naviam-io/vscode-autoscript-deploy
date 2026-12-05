@@ -9,10 +9,12 @@ import path from 'path';
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..', '..');
 
 describe('CLI version', () => {
-    it('matches the extension version', () => {
+    it('matches the extension and library versions', () => {
         const extension = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
         const cli = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'cli', 'package.json'), 'utf8'));
+        const library = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'resources', 'library', 'package.json'), 'utf8'));
 
         assert.strictEqual(cli.version, extension.version);
+        assert.strictEqual(library.version, extension.version);
     });
 });

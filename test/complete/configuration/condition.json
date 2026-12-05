@@ -1,0 +1,11 @@
+{
+    "conditions": [
+        {
+            "conditionNum": "TESTCOMPCOND",
+            "type": "!EXPRESSION!",
+            "description": "Complete manifest test condition",
+            "expression": "status = 'ACTIVE'",
+            "_retain": ["description"]
+        }
+    ]
+}

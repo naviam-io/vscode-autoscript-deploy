@@ -45,6 +45,33 @@
                     "localizable": false,
                     "auditEnabled": true,
                     "eSignatureEnabled": true
+                },
+                {
+                    "attribute": "TESTSITEID",
+                    "description": "Site of the asset",
+                    "title": "Site",
+                    "type": "UPPER",
+                    "length": 8,
+                    "searchType": "WILDCARD"
+                },
+                {
+                    "attribute": "TESTASSETNUM",
+                    "description": "Asset, filling the site through lookup maps",
+                    "title": "Asset",
+                    "type": "UPPER",
+                    "length": 25,
+                    "searchType": "WILDCARD",
+                    "lookupMaps": [
+                        {
+                            "targetAttribute": "TESTASSETNUM",
+                            "sourceObject": "ASSET",
+                            "_retain": ["allowNull"],
+                            "sourceKey": "ASSETNUM",
+                            "sequence": 1,
+                            "allowNull": false
+                        },
+                        { "targetAttribute": "TESTSITEID", "sourceObject": "ASSET", "sourceKey": "SITEID", "sequence": 2, "allowNull": true }
+                    ]
                 }
             ],
             "relationships": [

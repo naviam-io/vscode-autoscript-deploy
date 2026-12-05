@@ -41,6 +41,7 @@ public final class DebugDriver extends JSR223ScriptDriver {
             "NAVIAM.AUTOSCRIPT.DEPLOY.HISTORY",
             "NAVIAM.AUTOSCRIPT.EXTRACT",
             "NAVIAM.AUTOSCRIPT.FORM",
+            "NAVIAM.AUTOSCRIPT.LEGACY",
             "NAVIAM.AUTOSCRIPT.LIBRARY",
             "NAVIAM.AUTOSCRIPT.LOGGING",
             "NAVIAM.AUTOSCRIPT.OBJECTS",

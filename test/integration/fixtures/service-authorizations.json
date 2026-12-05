@@ -1,0 +1,6 @@
+{
+    "serviceAuthorizations": [
+        { "serviceName": "ASSET", "methodName": "createWorkorder", "app": "SR", "optionName": "SAVE" },
+        { "serviceName": "ASSET", "methodName": "createServiceRequest", "app": "SR", "optionName": "INSERT" }
+    ]
+}

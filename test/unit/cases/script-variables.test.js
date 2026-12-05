@@ -1,20 +1,20 @@
 /*
- * Unit tests for applyScriptVariables in resources/naviam.autoscript.deploy.js, which creates the
+ * Unit tests for applyScriptVariables in resources/library/src/scripts/scripts.ts, which creates the
  * script variables a scriptConfig declares (GitHub issue #36).
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
 import { loadScriptFunctions } from '../harness.js';
 
-function ScriptError(reason, message) {
-    this.reason = reason;
-    this.message = message;
-}
-
-const { applyScriptVariables } = loadScriptFunctions('resources/naviam.autoscript.deploy.js', ['applyScriptVariables', 'setValueIfAvailable'], {
-    ScriptError,
-    MboConstants: { READONLY: 7, NOACCESSCHECK: 2 }
-});
+const { applyScriptVariables } = loadScriptFunctions(
+    'resources/naviam.autoscript.library.js',
+    ['ScriptError', 'setValueIfAvailable', 'applyScriptVariables'],
+    {
+        Java: {
+            type: (name) => (name === 'psdi.mbo.MboConstants' ? { READONLY: 7, NOACCESSCHECK: 2 } : function () {})
+        }
+    }
+);
 
 function apply(autoScriptVars, warnings = []) {
     const added = [];

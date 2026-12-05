@@ -1,13 +1,28 @@
 /// <reference path="../../globals.d.ts" />
 /// <reference path="../../manage-facade.d.ts" />
 
-import { applyValues, arrayOrEmpty, close, rejectDuplicates, requireKeys, updateProgress, updateWarning, valueOrDefault } from '../core/util';
+import {
+    applyValues,
+    arrayOrEmpty,
+    close,
+    currentUserInfo,
+    extractChildren,
+    listRecords,
+    putExtractedValues,
+    rejectDuplicates,
+    requireKeys,
+    SummaryItem,
+    updateProgress,
+    updateWarning,
+    valueOrDefault,
+    withMboById
+} from '../core/util';
 import { applyRetainedValues, hasRetainDeclarations, retainIdentityOf } from '../core/retained-values';
 import { deleteSnapshot, readSnapshot, snapshotKey, writeSnapshot } from '../core/snapshot-store';
 import { captureExistingState } from '../core/capture';
-import { MaximoProcessingRule, addProcessingRules } from './processing-rules';
-import { MaximoIntegrationControl, addIntegrationControls } from './integration-controls';
-import { MaximoIntegrationObject, isPredefined, process as processIntegrationObject } from './integration-objects';
+import { MaximoProcessingRule, addProcessingRules, extractProcessingRules } from './processing-rules';
+import { MaximoIntegrationControl, addIntegrationControls, extractIntegrationControls } from './integration-controls';
+import { extract as extractIntegrationObject, isPredefined, MaximoIntegrationObject, process as processIntegrationObject } from './integration-objects';
 
 var MXServer = Java.type('psdi.server.MXServer');
 var SqlFormat = Java.type('psdi.mbo.SqlFormat');
@@ -16,13 +31,100 @@ var MboConstants = Java.type('psdi.mbo.MboConstants');
 /** The Maximo object an enterprise service snapshot is keyed by. */
 export const SNAPSHOT_OBJECT = 'MAXIFACEIN';
 
+export function list(): SummaryItem[] {
+    return listRecords('MAXIFACEIN', ['IFACENAME', 'DESCRIPTION'], 'IFACENAME');
+}
+
+export function extract(id: string | number): Record<string, any> | null {
+    return withMboById('MAXIFACEIN', id, function (serviceMbo: psdi.mbo.MboRemote): Record<string, any> {
+        const enterpriseService: Record<string, any> = {
+            ifaceName: serviceMbo.getString('IFACENAME'),
+            intObjectName: serviceMbo.getString('INTOBJECTNAME')
+        };
+        putExtractedValues(enterpriseService, serviceMbo, [
+            ['description', 'DESCRIPTION'],
+            ['ifaceType', 'IFACETYPE'],
+            ['messageType', 'MESSAGETYPE'],
+            ['ifaceControl', 'IFACECONTROL'],
+            ['ifaceTbName', 'IFACETBNAME'],
+            ['useExternalSchema', 'USEEXTERNALSCHEMA', 'boolean'],
+            ['splitTag', 'SPLITTAG'],
+            ['schemaLocation', 'SCHEMALOCATION'],
+            ['elementName', 'ELEMENTNAME'],
+            ['replySchemaLoc', 'REPLYSCHEMALOC'],
+            ['replyElementName', 'REPLYELEMENTNAME'],
+            ['ifaceExitClass', 'IFACEEXITCLASS'],
+            ['ifaceUserExitClass', 'IFACEUSEREXITCLASS'],
+            ['ifaceMapName', 'IFACEMAPNAME'],
+            ['replyExitClass', 'REPLYEXITCLASS'],
+            ['replyUserExitClass', 'REPLYUSEREXITCLASS'],
+            ['replyMapName', 'REPLYMAPNAME'],
+            ['useTxnTracking', 'USETXNTRACKING', 'boolean'],
+            ['storeMsg', 'STOREMSG', 'boolean'],
+            ['extMsgIdField', 'EXTMSGIDFIELD'],
+            ['searchField', 'SEARCHFIELD'],
+            ['interpreterClass', 'INTERPRETERCLASS']
+        ]);
+
+        const structures = extractChildren(serviceMbo, 'MAXIFACEINDETAIL', null, 'IFACEMAPORDER', function (detailMbo: psdi.mbo.MboRemote): Record<string, any> {
+            const detail: Record<string, any> = { intObjectName: detailMbo.getString('INTOBJECTNAME') };
+            putExtractedValues(detail, detailMbo, [
+                ['ifaceMapOrder', 'IFACEMAPORDER', 'int'],
+                ['ifaceExitClass', 'IFACEEXITCLASS'],
+                ['ifaceUserExitClass', 'IFACEUSEREXITCLASS'],
+                ['ifaceMapName', 'IFACEMAPNAME'],
+                ['ifaceControl', 'IFACECONTROL']
+            ]);
+            return detail;
+        });
+        if (structures.length > 0) {
+            enterpriseService.additionalObjectStructures = structures;
+        }
+
+        const properties = extractChildren(serviceMbo, 'MAXIFACETYPEPROP', null, 'PARAM', function (propertyMbo: psdi.mbo.MboRemote): Record<string, any> {
+            const property: Record<string, any> = { param: propertyMbo.getString('PARAM') };
+            putExtractedValues(property, propertyMbo, [
+                ['value', 'VALUE'],
+                ['isXmlTag', 'ISXMLTAG', 'boolean']
+            ]);
+            return property;
+        });
+        if (properties.length > 0) {
+            enterpriseService.gatewayProperties = properties;
+        }
+
+        const controls = extractIntegrationControls(serviceMbo, 'MAXIFACEINCNTLDETAIL');
+        if (controls.length > 0) {
+            enterpriseService.integrationControls = controls;
+        }
+
+        const rules = extractProcessingRules(serviceMbo, 'MAXIFACEPROC', 'ESOBJECTSTRUCTURE');
+        if (rules.length > 0) {
+            enterpriseService.processingRules = rules;
+        }
+
+        const objectRules = extractProcessingRules(serviceMbo, 'MAXIFACEPROC', 'ESOBJECT');
+        if (objectRules.length > 0) {
+            enterpriseService.objectProcessingRules = objectRules;
+        }
+
+        const objectStructure = serviceMbo.getMboSet('$OBJECTSTRUCTURE', 'MAXINTOBJECT', 'intobjectname = :intobjectname').moveFirst();
+        if (objectStructure != null && objectStructure.getBoolean('USERDEFINED')) {
+            delete enterpriseService.intObjectName;
+            enterpriseService.objectStructure = extractIntegrationObject(objectStructure.getUniqueIDValue());
+        }
+
+        return enterpriseService;
+    });
+}
+
 /** Deletes the existing service and creates it again, with an embedded object structure in between. */
 export function process(service: MaximoEnterpriseService): void {
     const maximo: psdi.server.MXServer = MXServer.getMXServer();
     const key = snapshotKey(SNAPSHOT_OBJECT, retainIdentityOf(service));
     let mboSet: psdi.mbo.MboSetRemote | null = null;
     try {
-        mboSet = maximo.getMboSet('MAXIFACEIN', maximo.getSystemUserInfo());
+        mboSet = maximo.getMboSet('MAXIFACEIN', currentUserInfo());
 
         if (service._delete) {
             updateProgress('Deleting enterprise service ' + service.ifaceName);
@@ -184,6 +286,7 @@ function findEnterpriseService(mboSet: psdi.mbo.MboSetRemote, ifaceName: string)
     const sqlf = new SqlFormat('ifacename = :1');
     sqlf.setObject(1, 'MAXIFACEIN', 'IFACENAME', ifaceName);
     mboSet.setWhere(sqlf.format());
+    mboSet.reset();
     return mboSet.moveFirst();
 }
 

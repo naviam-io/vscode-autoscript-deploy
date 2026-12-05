@@ -52,17 +52,23 @@ const RELEASE_KINDS = [
     'configuration', // cron-task.json
     'configuration', // escalation.json
     'configuration', // query.json
+    'configuration', // variable.json
+    'configuration', // condition.json
     'configuration', // end-point.json
     'configuration', // publish-channel.json
     'configuration', // enterprise-service.json
     'configuration', // external-system.json
+    'configuration', // application.json
+    'configuration', // security-group.json
+    'configuration', // service-authorization.json
     'databaseConfiguration',
     'automationScript', // test.complete.js
     'automationScript', // osaction.testpersonapi.testcomplete.js
     'configuration', // configuration/object-structure.json
     'inspectionForm',
     'deployScript',
-    'screen',
+    'screen', // testaction-deprecated.xml
+    'screen', // testaction.xml
     'configuration' // testaction-changes.json
 ];
 
@@ -79,6 +85,9 @@ const LEFTOVER_QUERIES = [
     ['CTRLGROUP', 'app', APP],
     ['CONDITION', 'conditionnum', 'TESTCOND'],
     ['OBJECTAPPAUTH', 'context', APP_AUTH_CONTEXT],
+    ['MAXLOOKUPMAP', 'target', OBJECT_NAME],
+    ['APPLICATIONAUTH', 'groupname', 'TESTCOMPLETEGRP'],
+    ['SECURITYRESTRICT', 'groupname', 'TESTCOMPLETEGRP'],
     // Maximo Application Suite licensing records for the application, absent from Maximo 7.6.
     ['MAXLICAPPACCESS', 'appname', APP],
     ['MAXLICPRODAPPS', 'appname', APP]
@@ -104,6 +113,8 @@ async function configurationRecords(client) {
         ['crontasks', 'TESTNOTFCLEANUP'],
         ['escalations', 'TESTREPORTLONG'],
         ['queries', 'AUTOSCRIPT: TESTCOMPLETE'],
+        ['variables', 'TESTCOMPLETEVAR'],
+        ['conditions', 'TESTCOMPCOND'],
         ['endpoints', 'TESTCOMPLETEHTTP'],
         ['publishchannels', 'TESTPERSONPC'],
         ['integrationobjects', 'TESTPCPERSON'],
@@ -112,7 +123,10 @@ async function configurationRecords(client) {
         ['integrationobjects', 'TESTESPERSON'],
         ['externalsystems', 'TESTCOMPLETEXS'],
         ['publishchannels', 'TESTXSPERSONPC'],
-        ['enterpriseservices', 'TESTXSPERSONES']
+        ['enterpriseservices', 'TESTXSPERSONES'],
+        ['applications', 'TESTCOMPLETEAPP'],
+        ['securitygroups', 'TESTCOMPLETEGRP'],
+        ['serviceauthorizations', 'ASSET: createServiceRequest']
     ];
 }
 
@@ -285,6 +299,13 @@ async function verifyDeployment(client) {
     const object = await client.extractObjectCfg(OBJECT_NAME);
     assertNotNull(object, 'The manifest did not deploy the object ' + OBJECT_NAME);
     assertEquals(object.changed, 'N', 'Database configuration state of ' + OBJECT_NAME);
+    const asset = (await client.extract('objects', OBJECT_NAME)).attributes.find((attribute) => attribute.attribute === 'TESTASSETNUM');
+    assertEquals((asset.lookupMaps || []).map((map) => map.targetAttribute).join(), 'TESTASSETNUM,TESTSITEID', 'Lookup maps of TESTASSETNUM');
+
+    const group = await client.extract('securitygroups', 'TESTCOMPLETEGRP');
+    const grant = group.applicationAuthorizations.find((auth) => auth.optionName === 'TESTCOMPLETE');
+    assertEquals(grant && grant.conditionNum, 'TESTCOMPCOND', 'Conditional grant of TESTCOMPLETEGRP');
+    assertEquals(group.dataRestrictions.length, 1, 'Data restrictions of TESTCOMPLETEGRP');
 
     const script = await client.client.request({
         url: 'os/mxapiautoscript',
@@ -321,7 +342,14 @@ async function verifyDeployment(client) {
     const screen = await client.extractScreen(APP);
     assertNotNull(screen, 'The manifest did not deploy the ' + APP + ' screen');
     assertEquals(screen.indexOf('label="TEST Action"') >= 0, true, 'The deployed ' + APP + ' screen is not testaction.xml');
-    assertEquals(screen.indexOf('optionname="TESTMEMO"') >= 0, true, 'The ' + APP + ' screen conditional UI metadata was not deployed');
+
+    const application = await client.extract('applications', 'TESTCOMPLETEAPP');
+    const conditional = application.signatureOptions.find((option) => option.optionName === 'TESTCOMPLETE').conditionalProperties;
+    assertEquals(conditional && conditional[0].conditions[0].conditionNum, 'TESTCOMPCOND', 'Conditional properties of TESTCOMPLETEAPP');
+
+    const screenApplication = await client.extract('applications', APP);
+    const deprecated = screenApplication.signatureOptions.find((option) => option.optionName === 'TESTMEMO').conditionalProperties;
+    assertEquals(deprecated && deprecated[0].conditions[0].conditionNum, 'TESTCOND', 'Conditional properties of ' + APP + ' from the testaction-deprecated.xml metadata');
 
     // The presentation changes applied on top of testaction.xml.
     const root = await parsePresentation(screen);

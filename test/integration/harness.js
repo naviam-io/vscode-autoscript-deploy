@@ -13,6 +13,7 @@ import axios from 'axios';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..', '..');
 const CONFIG_PATH = path.join(REPO_ROOT, '.devtools-config.json');
+const PKG_VERSION = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')).version;
 
 function loadEnvironment(environmentName) {
     if (!fs.existsSync(CONFIG_PATH)) {
@@ -96,7 +97,7 @@ class MaximoTestClient {
      */
     async deployConfig(config) {
         const response = await this.client.request({
-            url: 'script/naviam.autoscript.deploy/config',
+            url: 'script/naviam.autoscript.library/config',
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
             responseType: 'text',
@@ -227,7 +228,7 @@ class MaximoTestClient {
 
     async _retainedSnapshots(action, body) {
         const response = await this.client.request({
-            url: 'script/naviam.autoscript.deploy/snapshots/' + action,
+            url: 'script/naviam.autoscript.library/config/snapshots/' + action,
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
             validateStatus: () => true,
@@ -236,7 +237,7 @@ class MaximoTestClient {
 
         const answer = typeof response.data === 'string' ? JSON.parse(response.data) : response.data;
 
-        if (!answer || answer.status !== 'ok') {
+        if (!answer || answer.status !== 'success') {
             throw new Error('Snapshot ' + action + ' failed: ' + ((answer && answer.message) || JSON.stringify(answer)));
         }
 
@@ -244,11 +245,13 @@ class MaximoTestClient {
     }
 
     async getObjectList(objectType) {
-        return await this._getObjects({ type: objectType, action: 'list' });
+        return await this._getObjects(`script/naviam.autoscript.library/config/${encodeURIComponent(String(objectType).toLowerCase())}`);
     }
 
     async getObjectDetail(objectType, id) {
-        return await this._getObjects({ type: objectType, action: 'detail', id: id });
+        return await this._getObjects(
+            `script/naviam.autoscript.library/config/${encodeURIComponent(String(objectType).toLowerCase())}/${encodeURIComponent(String(id))}`
+        );
     }
 
     /**
@@ -260,19 +263,18 @@ class MaximoTestClient {
         return match ? await this.getObjectDetail(objectType, match.id) : null;
     }
 
-    async _getObjects(params) {
+    async _getObjects(url) {
         const response = await this.client.request({
-            url: 'script/naviam.autoscript.objects',
+            url: url,
             method: 'GET',
-            headers: { 'Content-Type': 'application/json' },
-            params: params
+            headers: { 'Content-Type': 'application/json' }
         });
 
         if (response.data && response.data.status === 'success') {
             return response.data.data;
         }
 
-        throw new Error((response.data && response.data.message) || 'Unexpected response from the objects script.');
+        throw new Error((response.data && response.data.message) || 'Unexpected response from the configuration endpoint.');
     }
 
     /**
@@ -280,12 +282,16 @@ class MaximoTestClient {
      * Returns the parsed response body.
      */
     async deployScriptSource(source, isPython, params) {
+        const mergedParams = {
+            ...(isPython ? { language: 'python' } : {}),
+            ...(params || {})
+        };
         const response = await this.client.request({
-            url: 'script/naviam.autoscript.deploy' + (isPython ? '/python' : ''),
+            url: 'script/naviam.autoscript.library/scripts',
             method: 'POST',
             headers: { 'Content-Type': 'text/plain', Accept: 'application/json' },
             validateStatus: () => true,
-            params: params,
+            params: Object.keys(mergedParams).length > 0 ? mergedParams : undefined,
             data: source
         });
 
@@ -293,15 +299,20 @@ class MaximoTestClient {
     }
 
     /**
-     * Runs a one-off deploy script through the deployscript action: install, run once, remove.
+     * Runs a one-off deploy script through the scripts/run action: install, run once, remove.
      * Returns the parsed response body, including the error body Maximo answers 200 with.
      */
-    async runDeployScript(source, isPython) {
+    async runDeployScript(source, isPython, params) {
+        const mergedParams = {
+            ...(isPython ? { language: 'python' } : {}),
+            ...(params || {})
+        };
         const response = await this.client.request({
-            url: 'script/naviam.autoscript.deploy/deployscript' + (isPython ? '/python' : ''),
+            url: 'script/naviam.autoscript.library/scripts/run',
             method: 'POST',
             headers: { 'Content-Type': 'text/plain', Accept: 'application/json' },
             validateStatus: () => true,
+            params: Object.keys(mergedParams).length > 0 ? mergedParams : undefined,
             data: source
         });
 
@@ -336,42 +347,71 @@ class MaximoTestClient {
     }
 
     /**
-     * Uploads the local version of a Maximo side script so the tests exercise the working tree,
-     * through the same deploy action the extension uses.
-     *
-     * The Maximo side scripts each declare their own scriptConfig block, so the action derives the
-     * name from the source. A Maximo whose installed deploy script is older than the fix for
-     * unquoted scriptConfig keys cannot parse them: upgrade it from the extension first.
+     * Uploads the local version of a Maximo side script via OSLC so the tests exercise the working
+     * tree with AUTOSCRIPT.VERSION matching the package version.
      */
     async installScript(sourcePath) {
-        const response = await this.client.request({
-            url: 'script/naviam.autoscript.deploy',
-            method: 'POST',
-            headers: { 'Content-Type': 'text/plain', Accept: 'application/json' },
-            validateStatus: () => true,
-            data: fs.readFileSync(sourcePath, 'utf8')
-        });
+        const scriptName = path.basename(sourcePath, '.js').toUpperCase();
+        const source = fs.readFileSync(sourcePath, 'utf8');
+        const statuses = await this.synonymMap('AUTOSCRPHASE');
+        const activeStatus = statuses.Production || 'Active';
+        const existing = await this.findScript(scriptName);
 
-        if (response.status >= 400 || (response.data && response.data.status === 'error')) {
+        let response;
+        if (existing) {
+            response = await this.client.request({
+                url: 'os/mxapiautoscript/' + existing.href.substring(existing.href.lastIndexOf('/') + 1),
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'x-method-override': 'PATCH',
+                    patchtype: 'MERGE'
+                },
+                validateStatus: () => true,
+                data: {
+                    status: activeStatus,
+                    version: PKG_VERSION,
+                    scriptlanguage: 'javascript',
+                    source: source
+                }
+            });
+        } else {
+            response = await this.client.request({
+                url: 'os/mxapiautoscript',
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                validateStatus: () => true,
+                data: {
+                    autoscript: scriptName,
+                    description: scriptName,
+                    status: activeStatus,
+                    version: PKG_VERSION,
+                    scriptlanguage: 'javascript',
+                    source: source
+                }
+            });
+        }
+
+        if (response.status >= 400 || (response.data && response.data.Error)) {
             const data = response.data || {};
-            const reason = data.message || (data.Error && data.Error.message) || 'HTTP ' + response.status;
+            const reason = (data.Error && data.Error.message) || data.message || 'HTTP ' + response.status;
             throw new Error('Failed to install ' + path.basename(sourcePath) + ': ' + reason);
         }
     }
 
     /** Deploys a screen definition through the same action the extension uses. Returns the parsed response body. */
     async deployScreen(xml, params) {
-        return await this._postText('script/naviam.autoscript.screens', xml, 'screen', params);
+        return await this._postText('script/naviam.autoscript.library/screens', xml, 'screen', params);
     }
 
     /** Deploys an inspection form through the same action the extension uses. Returns the parsed response body. */
     async deployForm(form, params) {
-        return await this._postText('script/naviam.autoscript.form', JSON.stringify(form, null, 4), 'inspection form', params);
+        return await this._postText('script/naviam.autoscript.library/forms', JSON.stringify(form, null, 4), 'inspection form', params);
     }
 
     /** Deploys a report through the same action the extension uses. Returns the parsed response body. */
     async deployReport(report, params) {
-        return await this._postText('script/naviam.autoscript.report', JSON.stringify(report), 'report', params);
+        return await this._postText('script/naviam.autoscript.library/reports', JSON.stringify(report), 'report', params);
     }
 
     async _postText(url, data, what, params) {
@@ -393,7 +433,7 @@ class MaximoTestClient {
 
     /** The inspection forms Maximo holds, except revised ones, as the extraction lists them. */
     async listForms() {
-        const response = await this.client.request({ url: 'script/naviam.autoscript.form', method: 'GET' });
+        const response = await this.client.request({ url: 'script/naviam.autoscript.library/forms', method: 'GET' });
 
         if (response.data && response.data.status === 'success') {
             return response.data.inspectionForms || [];
@@ -404,7 +444,7 @@ class MaximoTestClient {
 
     /** An inspection form as the extraction returns it. */
     async extractForm(id) {
-        const response = await this.client.request({ url: 'script/naviam.autoscript.form/' + id, method: 'GET' });
+        const response = await this.client.request({ url: 'script/naviam.autoscript.library/forms/' + id, method: 'GET' });
 
         if (response.data && response.data.status === 'success') {
             return response.data.form;
@@ -415,7 +455,7 @@ class MaximoTestClient {
 
     /** The BIRT reports Maximo holds, as the extraction lists them. */
     async listReports() {
-        const response = await this.client.request({ url: 'script/naviam.autoscript.report', method: 'GET' });
+        const response = await this.client.request({ url: 'script/naviam.autoscript.library/reports', method: 'GET' });
 
         if (response.data && response.data.status === 'success') {
             return response.data.reports || [];
@@ -424,9 +464,24 @@ class MaximoTestClient {
         throw new Error((response.data && response.data.message) || 'Unexpected response from the report script.');
     }
 
+    /** The applications with presentations Maximo holds, as the extraction lists them. */
+    async listScreens() {
+        const response = await this.client.request({ url: 'script/naviam.autoscript.library/screens', method: 'GET' });
+
+        if (response.data && response.data.status === 'success') {
+            return response.data.screenNames || [];
+        }
+
+        throw new Error((response.data && response.data.message) || 'Unexpected response from the screens script.');
+    }
+
     /** The presentation XML of an application, or null when Maximo has none for it. */
     async extractScreen(app) {
-        const response = await this.client.request({ url: 'script/naviam.autoscript.screens/' + app, method: 'GET', validateStatus: () => true });
+        const response = await this.client.request({
+            url: 'script/naviam.autoscript.library/screens/' + encodeURIComponent(app),
+            method: 'GET',
+            validateStatus: () => true
+        });
 
         if (response.data && response.data.status === 'success') {
             return response.data.presentation;
@@ -439,33 +494,59 @@ class MaximoTestClient {
         throw new Error((response.data && response.data.message) || 'Unexpected response from the screens script.');
     }
 
+    /** Reads the server administrative status from the library script. */
+    async adminStatus() {
+        return await this._admin('GET', 'admin');
+    }
+
+    /** Whether Maximo is currently in Admin Mode. */
+    async isAdminModeOn() {
+        return Boolean((await this.adminStatus()).adminModeOn);
+    }
+
+    /** Switches Maximo Admin Mode on or off and waits for it to settle. */
+    async setAdminMode(on) {
+        await this._admin('POST', 'admin/mode', { enabled: Boolean(on) });
+        await this._waitForAdminMode(Boolean(on));
+    }
+
+    /** Turns Admin Mode off, in case an earlier run left the sandbox in it. */
+    async ensureAdminModeOff() {
+        if (await this.isAdminModeOn()) {
+            this.log('  Admin Mode was on; turning it off.');
+            await this.setAdminMode(false);
+        }
+    }
+
     /**
      * Applies pending database configuration the way the extension does, taking Admin Mode when
-     * Maximo says it is required and always releasing it again. Admin Mode logs every user out, so
-     * this must only ever run against a disposable environment. Returns whether anything was applied.
+     * Maximo says it is required and always leaving it off afterwards. Admin Mode logs every user out,
+     * so this must only ever run against a disposable environment. Returns whether anything was applied.
      */
     async applyDatabaseConfiguration() {
-        if (!(await this._admin('GET', 'configdbrequired')).configDBRequired) {
+        const initial = await this.adminStatus();
+        if (!initial.configDBRequired) {
             this.log('  No database configuration is pending.');
             return false;
         }
 
-        if (!(await this._admin('GET', 'configdbrequiresadminmode')).configDBRequiresAdminMode) {
+        if (!initial.configDBRequiresAdminMode) {
             this.log('  Applying the database configuration without Admin Mode.');
-            await this._admin('POST', 'applyconfigdb');
+            await this._admin('POST', 'admin/dbconfig/apply');
             await sleep(2000);
             await this._waitForDatabaseConfiguration();
             return true;
         }
 
-        this.log('  Turning Admin Mode on to apply the database configuration.');
-        await this._admin('POST', 'adminmodeon');
         let failure = null;
         try {
-            await this._waitForAdminMode(true);
-            await this._admin('POST', 'applyconfigdb');
+            if (!initial.adminModeOn) {
+                this.log('  Turning Admin Mode on to apply the database configuration.');
+                await this.setAdminMode(true);
+            }
+            await this._admin('POST', 'admin/dbconfig/apply');
 
-            while (!(await this._admin('GET', 'configuring')).configuring) {
+            while (!(await this.adminStatus()).configuring) {
                 await sleep(2000);
             }
             await this._waitForDatabaseConfiguration();
@@ -476,8 +557,7 @@ class MaximoTestClient {
         // Admin Mode is released after a failure too, without letting that hide the failure.
         try {
             this.log('  Turning Admin Mode off.');
-            await this._admin('POST', 'adminmodeoff');
-            await this._waitForAdminMode(false);
+            await this.setAdminMode(false);
         } catch (error) {
             if (!failure) {
                 throw error;
@@ -500,10 +580,10 @@ class MaximoTestClient {
             printed = Math.max(printed, lines.length);
         };
 
-        while ((await this._admin('GET', 'configuring')).configuring) {
+        while ((await this.adminStatus()).configuring) {
             await sleep(2000);
 
-            const messages = (await this._admin('GET', 'configmessages')).messages || '';
+            const messages = (await this._admin('GET', 'admin/dbconfig/messages')).messages || '';
             printNew(messages.split('\n'));
             const failure = messages.split('\n').find((message) => /BMX.*?E(?= -)/.test(message) || message.startsWith('BMXAA6819I'));
             if (failure) {
@@ -512,13 +592,13 @@ class MaximoTestClient {
         }
 
         if (this.verbose) {
-            printNew(((await this._admin('GET', 'configmessages')).messages || '').split('\n'));
+            printNew(((await this._admin('GET', 'admin/dbconfig/messages')).messages || '').split('\n'));
         }
     }
 
     async _waitForAdminMode(on) {
         for (let attempt = 0; attempt < 150; attempt++) {
-            if ((await this._admin('GET', 'adminmodeon')).adminModeOn === on) {
+            if ((await this.adminStatus()).adminModeOn === on) {
                 return;
             }
             await sleep(2000);
@@ -527,16 +607,19 @@ class MaximoTestClient {
         throw new Error('Admin Mode did not turn ' + (on ? 'on' : 'off') + ' within five minutes.');
     }
 
-    async _admin(method, action) {
+    async _admin(method, action, body) {
         const response = await this.client.request({
-            url: 'script/naviam.autoscript.admin/' + action,
+            url: 'script/naviam.autoscript.library/' + action,
             method: method,
             headers: { 'Content-Type': 'application/json' },
-            validateStatus: () => true
+            validateStatus: () => true,
+            data: typeof body !== 'undefined' ? JSON.stringify(body) : undefined
         });
 
-        if (!response.data || response.data.status !== 'ok') {
-            throw new Error('The admin action ' + action + ' failed: ' + ((response.data && (response.data.error || response.data.message)) || 'HTTP ' + response.status));
+        if (!response.data || response.data.status !== 'success') {
+            throw new Error(
+                'The admin action ' + action + ' failed: ' + ((response.data && (response.data.error || response.data.message)) || 'HTTP ' + response.status)
+            );
         }
 
         return response.data;

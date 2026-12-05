@@ -1,0 +1,11 @@
+{
+    "variables": [
+        {
+            "varName": "TESTCOMPLETEVAR",
+            "varType": "SYSTEM",
+            "defaultValue": "Complete manifest test value",
+            "description": "Complete manifest test variable",
+            "values": [{ "varValue": "Complete manifest test value", "_retain": ["varValue"] }]
+        }
+    ]
+}

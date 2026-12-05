@@ -119,18 +119,24 @@ export async function writeMetaData(reportInfo, extractLoc) {
         _: reportInfo.directPrintLocation,
         $: { name: 'dploc' },
     });
-    report.attribute.push({ _: reportInfo.directPrint, $: { name: 'dp' } });
+    report.attribute.push({
+        _: reportInfo.directPrint ? 1 : 0,
+        $: { name: 'dp' },
+    });
     report.attribute.push({
         _: reportInfo.browserViewLocation,
         $: { name: 'qlloc' },
     });
-    report.attribute.push({ _: reportInfo.browserView, $: { name: 'ql' } });
+    report.attribute.push({
+        _: reportInfo.browserView ? 1 : 0,
+        $: { name: 'ql' },
+    });
     report.attribute.push({
         _: reportInfo.printWithAttachmentsLocation,
         $: { name: 'padloc' },
     });
     report.attribute.push({
-        _: reportInfo.printWithAttachments,
+        _: reportInfo.printWithAttachments ? 1 : 0,
         $: { name: 'pad' },
     });
     if (reportInfo.toolbarSequence)
@@ -172,16 +178,18 @@ export async function writeMetaData(reportInfo, extractLoc) {
         _: reportInfo.useWhereWithParam ? 1 : 0,
         $: { name: 'usewherewithparam' },
     });
-    report.attribute.push({
-        _: reportInfo.displayOrder ? 1 : 0,
-        $: { name: 'displayOrder' },
-    });
-    report.attribute.push({
-        _: reportInfo.paramColumns ? 1 : 0,
-        $: { name: 'paramcolumns' },
-    });
+    if (reportInfo.displayOrder)
+        report.attribute.push({
+            _: reportInfo.displayOrder,
+            $: { name: 'displayorder' },
+        });
+    if (reportInfo.paramColumns)
+        report.attribute.push({
+            _: reportInfo.paramColumns,
+            $: { name: 'paramcolumns' },
+        });
 
-    if (reportInfo.parameters.length > 0) {
+    if (Array.isArray(reportInfo.parameters) && reportInfo.parameters.length > 0) {
         report.parameters = {};
         report.parameters.parameter = [];
         reportInfo.parameters.forEach((param) => {
@@ -208,20 +216,12 @@ export async function writeMetaData(reportInfo, extractLoc) {
                 $: { name: 'hidden' },
             });
             parameter.attribute.push({
-                _: param.lookup ? 1 : 0,
-                $: { name: 'lookup' },
-            });
-            parameter.attribute.push({
                 _: param.operator,
                 $: { name: 'operator' },
             });
             parameter.attribute.push({
                 _: param.multiLookup ? 1 : 0,
                 $: { name: 'multilookup' },
-            });
-            parameter.attribute.push({
-                _: param.hidden ? 1 : 0,
-                $: { name: 'hidden' },
             });
             parameter.attribute.push({
                 _: param.required ? 1 : 0,
@@ -262,46 +262,52 @@ export async function writeResources(reportInfo, extractLoc) {
         let binaryBuffer = Buffer.from(reportInfo.resources, 'base64');
         const reportName = path.basename(reportInfo.reportName, path.extname(reportInfo.reportName));
 
-        let outputDir = extractLoc + '/' + reportInfo.reportFolder + '/' + reportName;
+        let outputDir = path.join(extractLoc, reportInfo.reportFolder, reportName);
 
+        fs.rmSync(outputDir, { recursive: true, force: true });
         fs.mkdirSync(outputDir, { recursive: true });
-
-        for (const file of fs.readdirSync(outputDir)) {
-            fs.unlinkSync(path.join(outputDir, file));
-        }
 
         await new Promise((resolve, reject) => {
             yauzl.fromBuffer(binaryBuffer, { lazyEntries: true }, (err, zipFile) => {
-                if (err) reject(err);
-                zipFile.readEntry();
+                if (err) {
+                    reject(err);
+                    return;
+                }
+                zipFile.on('error', reject);
                 zipFile.on('entry', function (entry) {
                     if (/\/$/.test(entry.fileName)) {
                         // Directory file names end with '/'
                         fs.mkdirSync(path.join(outputDir, entry.fileName), {
                             recursive: true,
                         });
-
                         zipFile.readEntry();
                     } else {
                         // File entry
-                        zipFile.openReadStream(entry, (err, readStream) => {
-                            if (err) reject(err);
+                        zipFile.openReadStream(entry, (openErr, readStream) => {
+                            if (openErr) {
+                                reject(openErr);
+                                return;
+                            }
                             const filePath = path.join(outputDir, entry.fileName);
                             fs.mkdirSync(path.dirname(filePath), {
                                 recursive: true,
                             });
 
-                            readStream.pipe(fs.createWriteStream(filePath));
-                            readStream.on('end', () => {
+                            const writeStream = fs.createWriteStream(filePath);
+                            readStream.on('error', reject);
+                            writeStream.on('error', reject);
+                            writeStream.on('finish', () => {
                                 zipFile.readEntry();
-                                resolve();
                             });
+                            readStream.pipe(writeStream);
                         });
                     }
                 });
                 zipFile.on('end', () => {
                     Logger.info(`Extraction complete for report "${reportName}".`, LOG_SOURCE);
+                    resolve();
                 });
+                zipFile.readEntry();
             });
         });
     }

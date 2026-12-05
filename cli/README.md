@@ -6,7 +6,7 @@ The Maximo Developer Tools command line, by [Naviam](https://www.naviam.io), dev
 
 # Install
 
-Node.js 20 or later is required. Using npm:
+Node.js 22 or later is required. Using npm:
 
 ```bash
 $ npm install -g @naviam/maximo-dev-tools
@@ -125,6 +125,7 @@ The `extract` command extracts scripts, screens, inspection forms, reports, JSON
 | --dbcType             |               | The kind of DBC to extract with `--type dbc`, such as `os`, `table`, `script`, `msg` or `attribute`.                                 |
 | --where               |               | The condition selecting the rows for a `table` or `byos` DBC extract, which takes exactly one `--name`.                              |
 | --object              |               | The object whose attributes an `attribute` DBC extract lists.                                                                        |
+| --baseline            |               | The screen definition XML a `presentations` extract compares with, relative to `--directory`.                                        |
 
 ### Deploy
 
@@ -136,6 +137,7 @@ The `deploy` command deploys a single file, or every script, screen, report, ins
 | --allowEsigDisable    | false       | Allow the deployment to turn off electronic signatures for the database configuration while it is applied.                                     |
 | --retainedSnapshots   |             | `restore` or `discard` a retained snapshot left by an earlier failed deployment. Without it, such a deployment stops.                          |
 | --config-timeout      | 5           | The number of minutes to wait for a database configuration to complete.                                                                        |
+| --compatibilityMode   | false       | Allow the deprecated deployment features, see the extension README.                                                                            |
 | --deleteAll           | false       | Delete every script on the server that was not deployed from the directory. This is destructive, and is refused when any file fails to deploy. |
 | --deleteList          | delete.json | Path to a JSON array of script names to delete from the server if they exist, relative to the current directory.                               |
 | --directory &#124; -d | ./          | The directory to deploy from, default is the current directory.                                                                                |
@@ -176,6 +178,7 @@ A sample settings JSON file is provided below with the default values.
         "allowEsigDisable": false,
         "retainedSnapshots": undefined,
         "configurationTimeout": 5,
+        "compatibilityMode": false,
         "file": undefined,
         "recursive": true,
         "directory": './',
@@ -190,7 +193,8 @@ A sample settings JSON file is provided below with the default values.
         "file": undefined,
         "dbcType": undefined,
         "where": undefined,
-        "object": undefined
+        "object": undefined,
+        "baseline": undefined
     },
     "log": {
         "timeout": 30

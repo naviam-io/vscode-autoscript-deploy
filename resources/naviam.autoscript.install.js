@@ -6,7 +6,6 @@
  */
 var RuntimeException = Java.type('java.lang.RuntimeException');
 
-var DBShortcut = Java.type('psdi.mbo.DBShortcut');
 var MboConstants = Java.type('psdi.mbo.MboConstants');
 var SqlFormat = Java.type('psdi.mbo.SqlFormat');
 
@@ -36,11 +35,7 @@ function main() {
 
         setupSigOptions();
 
-        var success = {
-            status: 'success'
-        };
-
-        responseBody = JSON.stringify(response);
+        responseBody = JSON.stringify({ status: 'success' });
         return;
     } catch (error) {
         var response = {};
@@ -68,19 +63,6 @@ function main() {
 
         responseBody = JSON.stringify(response);
         return;
-    }
-}
-
-function fixInspectionForms() {
-    // Because Maximo demo data is poor, inspection forms are shipped with missing YORN values that need to be fixed.
-    var db = new DBShortcut();
-    try {
-        db.connect(userInfo.getConnectionKey());
-        db.execute(DBShortcut.UPDATE, 'update inspectionform set readconfirmation = 0 where readconfirmation is null');
-        db.execute(DBShortcut.UPDATE, 'update inspectionform set audioguided = 0 where audioguided is null');
-        db.commit();
-    } finally {
-        db.close();
     }
 }
 

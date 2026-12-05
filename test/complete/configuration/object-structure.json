@@ -2,7 +2,7 @@
     "integrationObjects": [
         {
             "intObjectName": "TESTPERSONAPI",
-            "_retain": ["searchAttrs", "maxIntObjDetail", "sigOption", "osOSLCAction", "oslcQuery", "queryTemplate"],
+            "_retain": ["searchAttrs", "maxIntObjDetail", "signatureOptions", "osOSLCAction", "oslcQuery", "queryTemplate"],
             "description": "Complete manifest test object structure",
             "useWith": "!INTEGRATION!",
             "useOSSecurity": true,
@@ -44,7 +44,7 @@
                     ]
                 }
             ],
-            "sigOption": [
+            "signatureOptions": [
                 {
                     "optionName": "TESTOPT",
                     "_retain": ["description"],

@@ -1,8 +1,11 @@
 import { isManifestDocument, isInspectionFormDocument } from '../deploy/manifest-planner.js';
+import { diffPresentation, parsePresentation } from './presentation-diff.js';
 
 /**
  * The kinds of configuration that can be extracted as JSON: the label shown, the group the records
- * sit under in a configuration file, and how extracted records sort and replace existing ones.
+ * sit under in a configuration file, and how extracted records sort and replace existing ones. A
+ * type may fetch its records itself; a baseline type extracts one record, as its difference from a
+ * baseline file.
  */
 export const CONFIGURATION_TYPES = Object.freeze([
     {
@@ -11,6 +14,22 @@ export const CONFIGURATION_TYPES = Object.freeze([
         sort: (a, b) => a.action.localeCompare(b.action),
         filter: (a1, a2) => {
             return [...a1, ...a2.filter((b) => !a1.some((a) => a.action === b.action))];
+        },
+    },
+    {
+        label: 'Applications',
+        group: 'applications',
+        sort: (a, b) => a.app.localeCompare(b.app),
+        filter: (a1, a2) => {
+            return [...a1, ...a2.filter((b) => !a1.some((a) => a.app === b.app))];
+        },
+    },
+    {
+        label: 'Conditions',
+        group: 'conditions',
+        sort: (a, b) => a.conditionNum.localeCompare(b.conditionNum),
+        filter: (a1, a2) => {
+            return [...a1, ...a2.filter((b) => !a1.some((a) => a.conditionNum === b.conditionNum))];
         },
     },
     {
@@ -98,6 +117,19 @@ export const CONFIGURATION_TYPES = Object.freeze([
         },
     },
     {
+        label: 'Presentation Changes',
+        group: 'presentations',
+        baseline: true,
+        fetch: async (client, item, baseline) => {
+            const changes = diffPresentation(baseline, await parsePresentation((await client.getScreen(item.label)).presentation));
+            return changes.length > 0 ? { app: item.label, changes } : null;
+        },
+        sort: (a, b) => a.app.localeCompare(b.app),
+        filter: (a1, a2) => {
+            return [...a1, ...a2.filter((b) => !a1.some((a) => a.app === b.app))];
+        },
+    },
+    {
         label: 'Properties',
         group: 'properties',
         sort: (a, b) => a.propName.localeCompare(b.propName),
@@ -130,6 +162,33 @@ export const CONFIGURATION_TYPES = Object.freeze([
             ];
         },
     },
+    {
+        label: 'Security Groups',
+        group: 'securityGroups',
+        sort: (a, b) => a.groupName.localeCompare(b.groupName),
+        filter: (a1, a2) => {
+            return [...a1, ...a2.filter((b) => !a1.some((a) => a.groupName === b.groupName))];
+        },
+    },
+    {
+        label: 'Service Authorizations',
+        group: 'serviceAuthorizations',
+        sort: (a, b) => a.serviceName.localeCompare(b.serviceName) || a.methodName.localeCompare(b.methodName),
+        filter: (a1, a2) => {
+            return [
+                ...a1,
+                ...a2.filter((b) => !a1.some((a) => a.serviceName === b.serviceName && a.methodName === b.methodName)),
+            ];
+        },
+    },
+    {
+        label: 'Variables',
+        group: 'variables',
+        sort: (a, b) => a.varName.localeCompare(b.varName),
+        filter: (a1, a2) => {
+            return [...a1, ...a2.filter((b) => !a1.some((a) => a.varName === b.varName))];
+        },
+    },
 ]);
 
 /**
@@ -137,11 +196,12 @@ export const CONFIGURATION_TYPES = Object.freeze([
  *
  * @param {*} client the Maximo client
  * @param {import('../ui.js').Ui} ui
- * @param {{ label: string, group: string }} type one of CONFIGURATION_TYPES
+ * @param {{ label: string, group: string, fetch?: Function }} type one of CONFIGURATION_TYPES
  * @param {{ id: * }[]} items the records, as listed by getObjectList
+ * @param {object} [baseline] the parsed baseline of a baseline type
  * @returns {Promise<{ results: object[], cancelled: boolean }>}
  */
-export async function fetchConfiguration(client, ui, type, items) {
+export async function fetchConfiguration(client, ui, type, items, baseline) {
     const results = [];
     let cancelled = false;
 
@@ -156,7 +216,7 @@ export async function fetchConfiguration(client, ui, type, items) {
                 break;
             }
 
-            const result = await client.getObjectDetail(type.group.toLowerCase(), item.id);
+            const result = type.fetch ? await type.fetch(client, item, baseline) : await client.getObjectDetail(type.group.toLowerCase(), item.id);
             if (result != null) {
                 results.push(result);
             }
